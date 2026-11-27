@@ -18,6 +18,8 @@ typedef struct {
     bool have_ph, have_temp;
     uint32_t min_ph_gap, min_temp_gap;    /* menor intervalo entre leituras consecutivas */
     bool temp_adc_fails;
+    int temp_mode, ph_mode;               /* padrões de leitura, ver f_temp e f_ph */
+    int temp_idx, ph_idx;                 /* índice da leitura dentro do padrão */
     bool first_power_event_logged;
     bool first_power_level;
 } fake_t;
@@ -43,7 +45,9 @@ static bool f_ph(float *counts, void *ctx) {
     }
     f->have_ph = true;
     f->last_ph_at = f->now;
-    *counts = 1800.0f;
+    const int i = f->ph_idx++;
+    /* modo 1: uma amostra no trilho do ADC por fase de 32 */
+    *counts = (f->ph_mode == 1 && i % 32 == 5) ? 4095.0f : 1800.0f;
     return true;
 }
 
@@ -59,7 +63,15 @@ static bool f_temp(float *counts, void *ctx) {
     f->have_temp = true;
     f->last_temp_at = f->now;
     if (f->temp_adc_fails) return false;
-    *counts = 1818.4f;
+    const int i = f->temp_idx++;
+    switch (f->temp_mode) {
+    case 1: *counts = (i % 2) ? 4095.0f : 1818.4f; break;        /* contato intermitente: metade no trilho */
+    case 2: *counts = (i % 20 == 7) ? 4095.0f : 1818.4f; break;  /* uma amostra no trilho por fase de 20 */
+    case 3: *counts = (i % 2) ? 1900.0f : 1700.0f; break;        /* bimodal sem trilho: espalhamento de 200 */
+    case 4: *counts = (i % 2) ? 1830.0f : 1810.0f; break;        /* espalhamento de 20: ruído normal */
+    case 5: *counts = (i % 20 == 3) ? 0.0f : 1818.4f; break;     /* uma amostra no trilho de baixo (curto ao GND) */
+    default: *counts = 1818.4f;
+    }
     return true;
 }
 
@@ -156,6 +168,63 @@ int main(void) {
         CHECK(r.ph_outs >= 5 && r.temp_outs >= 5);
         CHECK(!r.power_on_at_temp_event);     /* temp_power(false) vem antes do evento TEMP */
         CHECK(r.have_gap && r.min_ph_out_gap >= 1000);   /* a pausa (idle_ms) entre ciclos existe */
+    }
+
+    /* test_rails_and_spread: uma leitura com amostras no trilho do ADC (NTC aberto,
+     * em curto ou com mau contato) ou muito espalhada NÃO pode virar uma média
+     * "válida" de aparência fria. Antes bastava metade das amostras no trilho para
+     * a média robusta de 2σ não descartar nada e sair uma temperatura falsa. */
+    {
+        /* normal: sem trilho, min = max */
+        fake_t f; fake_reset(&f, 0);
+        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of(&f);
+        aqn_meas_init(&m, &c, &hw);
+        run_t r; memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 3000, &r);
+        CHECK(r.first_temp.valid && r.first_temp.rail_samples == 0);
+        CHECK_NEAR(r.first_temp.min_counts, 1818.4f, 1e-3f);
+        CHECK_NEAR(r.first_temp.max_counts, 1818.4f, 1e-3f);
+        CHECK(r.first_ph.valid && r.first_ph.rail_samples == 0);
+
+        /* modo 1: contato intermitente, 10 de 20 amostras no trilho */
+        fake_reset(&f, 0); f.temp_mode = 1;
+        aqn_meas_init(&m, &c, &hw); memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 3000, &r);
+        CHECK(!r.first_temp.valid && r.first_temp.rail_samples == 10);
+        CHECK_NEAR(r.first_temp.max_counts, 4095.0f, 1e-3f);
+
+        /* modo 2: UMA amostra no trilho já invalida a fase */
+        fake_reset(&f, 0); f.temp_mode = 2;
+        aqn_meas_init(&m, &c, &hw); memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 3000, &r);
+        CHECK(!r.first_temp.valid && r.first_temp.rail_samples == 1);
+
+        /* modo 3: bimodal sem trilho (200 contagens de espalhamento) */
+        fake_reset(&f, 0); f.temp_mode = 3;
+        aqn_meas_init(&m, &c, &hw); memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 3000, &r);
+        CHECK(!r.first_temp.valid && r.first_temp.rail_samples == 0);
+        CHECK_NEAR(r.first_temp.min_counts, 1700.0f, 1e-3f);
+        CHECK_NEAR(r.first_temp.max_counts, 1900.0f, 1e-3f);
+
+        /* modo 4: espalhamento de 20 contagens é ruído normal e continua válido */
+        fake_reset(&f, 0); f.temp_mode = 4;
+        aqn_meas_init(&m, &c, &hw); memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 3000, &r);
+        CHECK(r.first_temp.valid);
+
+        /* modo 5: uma amostra em 0 (em curto ao GND) também invalida a fase */
+        fake_reset(&f, 0); f.temp_mode = 5;
+        aqn_meas_init(&m, &c, &hw); memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 3000, &r);
+        CHECK(!r.first_temp.valid && r.first_temp.rail_samples == 1);
+        CHECK_NEAR(r.first_temp.min_counts, 0.0f, 1e-3f);
+
+        /* pH com uma amostra no trilho (PO saturado) também é inválido */
+        fake_reset(&f, 0); f.ph_mode = 1;
+        aqn_meas_init(&m, &c, &hw); memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 3000, &r);
+        CHECK(!r.first_ph.valid && r.first_ph.rail_samples == 1);
     }
 
     /* test_adc_failure_invalid: todas as leituras de temperatura falham */

@@ -47,10 +47,24 @@ typedef struct {
     float mean_counts;   /* média robusta das contagens válidas; NAN se used == 0 */
     int used;            /* amostras que entraram na média */
     int requested;       /* amostras pedidas na fase */
-    bool valid;          /* used > 0 e used >= requested / 2 */
+    bool valid;          /* used > 0, used >= requested / 2, nenhuma amostra no trilho do ADC e,
+                          * na temperatura, espalhamento (max - min) <= AQN_MEAS_MAX_TEMP_SPREAD_COUNTS */
+    float min_counts;    /* menor e maior contagem lidas na fase, ANTES de qualquer descarte; NAN sem leitura */
+    float max_counts;
+    int rail_samples;    /* amostras no trilho do ADC (<= 0 ou >= 4095) */
 } aqn_meas_out_t;
 
 #define AQN_MEAS_MAX_SAMPLES 32
+
+/* Qualidade da fase. A média robusta de 2σ só descarta valores isolados: com 20 % a
+ * 80 % das amostras no trilho (contato intermitente no NTC) ela não descarta nada e
+ * a média sairia como uma temperatura falsa, fria e "válida". Por isso:
+ *  - QUALQUER amostra no trilho (<= 0 ou >= 4095) invalida a fase (pH e temperatura);
+ *  - na temperatura, um espalhamento (max - min) maior que o limite invalida a fase.
+ * Limite PROVISÓRIO: ~0,02 °C por contagem, então 100 contagens ≈ 2 °C, muito acima
+ * do ruído esperado do ADC; a bancada (Task 11) mede o ruído real e ajusta. */
+#define AQN_MEAS_MAX_TEMP_SPREAD_COUNTS 100.0f
+#define AQN_MEAS_RAIL_COUNTS            4095.0f
 
 typedef enum {
     AQN_MEAS_ST_IDLE = 0,
@@ -73,6 +87,8 @@ typedef struct aqn_meas {
     uint32_t last_sample_at;
     uint16_t n_taken;         /* amostras pedidas ao ADC nesta fase */
     uint16_t n_valid;         /* amostras que o ADC devolveu */
+    uint16_t n_rail;          /* destas, quantas no trilho do ADC */
+    float min_c, max_c;       /* menor e maior contagem da fase (NAN sem leitura) */
     float samples[AQN_MEAS_MAX_SAMPLES];
 } aqn_meas_t;
 

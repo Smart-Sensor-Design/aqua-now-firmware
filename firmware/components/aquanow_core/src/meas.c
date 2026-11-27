@@ -47,7 +47,7 @@ void aqn_meas_abort(aqn_meas_t *m)
 
 static aqn_meas_out_t no_event(void)
 {
-    const aqn_meas_out_t o = { AQN_MEAS_EV_NONE, NAN, 0, 0, false };
+    const aqn_meas_out_t o = { AQN_MEAS_EV_NONE, NAN, 0, 0, false, NAN, NAN, 0 };
     return o;
 }
 
@@ -57,7 +57,13 @@ static aqn_meas_out_t close_phase(const aqn_meas_t *m, aqn_meas_ev_t ev, int req
     o.ev = ev;
     o.requested = requested;
     o.used = aqn_stats_trimmed_mean(m->samples, m->n_valid, &o.mean_counts);
-    o.valid = o.used > 0 && o.used >= requested / 2;
+    o.min_counts = m->min_c;
+    o.max_counts = m->max_c;
+    o.rail_samples = m->n_rail;
+    o.valid = o.used > 0 && o.used >= requested / 2 && m->n_rail == 0;
+    if (ev == AQN_MEAS_EV_TEMP && o.valid) {
+        o.valid = (m->max_c - m->min_c) <= AQN_MEAS_MAX_TEMP_SPREAD_COUNTS;
+    }
     return o;
 }
 
@@ -72,6 +78,11 @@ static bool take_sample(aqn_meas_t *m, uint32_t now_ms, uint16_t requested,
     float counts;
     if (read(&counts, m->hw.ctx)) {
         m->samples[m->n_valid++] = counts;   /* n_valid <= requested <= 32 */
+        if (counts <= 0.0f || counts >= AQN_MEAS_RAIL_COUNTS) {
+            m->n_rail++;
+        }
+        if (isnan(m->min_c) || counts < m->min_c) m->min_c = counts;
+        if (isnan(m->max_c) || counts > m->max_c) m->max_c = counts;
     }
     m->last_sample_at = now_ms;
     m->n_taken++;
@@ -98,6 +109,9 @@ aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms)
             m->state = AQN_MEAS_ST_PH_SAMPLING;
             m->n_taken = 0;
             m->n_valid = 0;
+            m->n_rail = 0;
+            m->min_c = NAN;
+            m->max_c = NAN;
         }
         break;
 
@@ -116,6 +130,9 @@ aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms)
             m->state = AQN_MEAS_ST_TEMP_SAMPLING;
             m->n_taken = 0;
             m->n_valid = 0;
+            m->n_rail = 0;
+            m->min_c = NAN;
+            m->max_c = NAN;
         }
         break;
 
