@@ -1,0 +1,4 @@
+# Sobreposição para o ensaio de bancada. Compilar em diretório e sdkconfig
+# separados (ver firmware/README.md): o SDKCONFIG_DEFAULTS só vale quando ainda
+# não existe um sdkconfig.
+CONFIG_AQN_BENCH_MODE=y

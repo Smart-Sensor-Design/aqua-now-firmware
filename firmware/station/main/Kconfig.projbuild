@@ -1,0 +1,24 @@
+menu "AquaNow estação"
+
+    config AQN_BENCH_MODE
+        bool "Modo de bancada (a configuração vem deste Kconfig, não da NVS)"
+        default n
+        help
+            Estação tipo C em modo "setpoint fixo" com o aquecedor habilitado, com
+            setpoint e Tmax abaixo, para o ensaio de bancada ser determinístico.
+            Use SOMENTE com um LED ou carga fictícia no AO3400. NUNCA com o
+            aquecedor real nem com tensão de rede.
+
+    config AQN_BENCH_SETPOINT_X10
+        int "Setpoint fixo de bancada (décimos de °C)"
+        depends on AQN_BENCH_MODE
+        range 0 500
+        default 250
+
+    config AQN_BENCH_TMAX_X10
+        int "Tmax de bancada (décimos de °C)"
+        depends on AQN_BENCH_MODE
+        range 0 500
+        default 350
+
+endmenu
