@@ -65,7 +65,7 @@ docs/ensaios/                     resultados de bancada
 - Produces: `check.h` com `CHECK(cond)`, `CHECK_NEAR(a, b, tol)` e a variável `g_fail`; cada teste termina com `return g_fail != 0;`.
 - Produces: `run.sh` que compila cada `test_*.c` com todos os `../../components/aquanow_core/src/*.c` (o glob vazio não pode quebrar), roda, imprime `PASS <nome>` ou `FALHA <nome>` (erro de compilação conta como falha) e sai com código 1 se algum falhar.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 `firmware/tests/host/test_board.c` (inclui `aqn_board.h` e `check.h`):
 
@@ -82,31 +82,31 @@ int main(void) {
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `firmware/tests/host/run.sh`
 Expected: `FALHA test_board` (erro de compilação: `aqn_board.h` não existe) e código de saída 1.
 
-- [ ] **Step 3: Implement `aqn_board.h`** com os `#define` acima e um comentário por pino citando o nome do sinal no esquemático ("PO pH", "ESP T", "ESP V", "AQC").
+- [x] **Step 3: Implement `aqn_board.h`** com os `#define` acima e um comentário por pino citando o nome do sinal no esquemático ("PO pH", "ESP T", "ESP V", "AQC").
 
-- [ ] **Step 4: Run test to verify it passes**
+- [x] **Step 4: Run test to verify it passes**
 
 Run: `firmware/tests/host/run.sh`
 Expected: `PASS test_board`, código de saída 0.
 
-- [ ] **Step 5: Criar o esqueleto ESP-IDF da estação.**
+- [x] **Step 5: Criar o esqueleto ESP-IDF da estação.**
   - `firmware/station/CMakeLists.txt`: copiar o bloco de versão de `~/flow-ultra/CMakeLists.txt:21-61` (`<semver>+g<sha7>[.dirty]` a partir de `version.txt`, limite de 31 caracteres), com `EXTRA_COMPONENT_DIRS` apontando para `../components` e `project(aquanow-station)`.
   - `version.txt`: `0.1.0`.
   - `sdkconfig.defaults`: `CONFIG_IDF_TARGET="esp32s3"`, `CONFIG_ESP_CONSOLE_UART_DEFAULT=y`, `CONFIG_FREERTOS_HZ=1000` (o intervalo de 5 ms entre amostras exige tick de 1 ms), `CONFIG_ESP_TASK_WDT_EN=y`, `CONFIG_ESP_TASK_WDT_PANIC=y`, `CONFIG_ESP_BROWNOUT_DET=y`. Tamanho de flash e partições ficam para a Fase 4.
   - `aquanow_core/CMakeLists.txt`: `SRCS` por `file(GLOB src/*.c)` (vazio nesta task, componente só de cabeçalho) e `INCLUDE_DIRS include`.
   - `main.c`: `app_main` que registra em log `AquaNow estação <versão>` usando `esp_app_get_description()->version`.
 
-- [ ] **Step 6: Build**
+- [x] **Step 6: Build**
 
 Run: `. $IDF_PATH/export.sh && cd firmware/station && idf.py set-target esp32s3 && idf.py build`
 Expected: `Project build complete` e, no início do log, a linha de versão `0.1.0+g<sha7>` (com `.dirty` se houver alterações não commitadas).
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add firmware
@@ -124,7 +124,7 @@ git commit -m "feat(firmware): esqueleto da estação, mapa de pinos e runner de
 **Interfaces:**
 - Produces: `int aqn_stats_trimmed_mean(const float *v, int n, float *out);` Ignora `NaN`, descarta valores a mais de 2 desvios-padrão (populacional) da média (comparação estrita `>`), devolve a quantidade usada e grava a média em `*out` (`NAN` se nenhuma amostra válida).
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```c
 float m;
@@ -141,10 +141,10 @@ CHECK(aqn_stats_trimmed_mean(e, 4, &m) == 4);    CHECK_NEAR(m, 2.0f, 1e-6f);
 CHECK(aqn_stats_trimmed_mean(a, 0, &m) == 0);    CHECK(isnan(m));
 ```
 
-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_stats` (símbolo indefinido).
-- [ ] **Step 3: Implement `aqn_stats_trimmed_mean` em `stats.c`**: duas passagens (média e desvio dos válidos; depois média dos que ficaram dentro de 2σ).
-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_stats` e `PASS test_board`.
-- [ ] **Step 5: Commit**
+- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_stats` (símbolo indefinido).
+- [x] **Step 3: Implement `aqn_stats_trimmed_mean` em `stats.c`**: duas passagens (média e desvio dos válidos; depois média dos que ficaram dentro de 2σ).
+- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_stats` e `PASS test_board`.
+- [x] **Step 5: Commit**
 
 ```bash
 git add firmware/components/aquanow_core firmware/tests/host/test_stats.c
@@ -177,7 +177,7 @@ git commit -m "feat(core): média robusta com descarte de valores a mais de 2 de
 - `aqn_ntc_raw_to_celsius` reproduz a fórmula de `temperature_monitor.c` do Fish Finder: `R = series_ohm / (4095 / adc_avg - 1)`, equação Beta, depois `gain` e `offset_c`; devolve `NAN` se `adc_avg <= 0` ou `>= 4095`. **Atenção:** essa fórmula equivale a NTC no lado do GND e resistor em série no 3,3 V (então temperatura maior dá contagem **menor**), embora o comentário do código do Fish Finder diga o contrário. A topologia real da placa AquaNow vem das folhas restantes do esquemático (Fase 0) e o teste abaixo fixa o comportamento atual para que uma mudança falhe de forma visível.
 - `aqn_ntc_fit_linear` ajusta `t_ref ≈ gain * t_meas + offset_c` por mínimos quadrados; devolve 0, ou -1 se `n < 2` ou se as medidas não variam.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```c
 aqn_ntc_cal_t c = aqn_ntc_cal_default();
@@ -204,10 +204,10 @@ float same[3] = {20, 20, 20};
 CHECK(aqn_ntc_fit_linear(same, ref, 3, &g, &o) == -1);
 ```
 
-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_ntc`.
-- [ ] **Step 3: Implement `aqn_ntc_cal_default`, `aqn_ntc_raw_to_celsius` e `aqn_ntc_fit_linear` em `ntc.c`.** Fonte da fórmula: `git -C ~/SmartSensorDesign/fish-finder-esp-idf show origin/totalmente-funcional:main/temperature_monitor.c`.
-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_ntc` e os anteriores.
-- [ ] **Step 5: Commit**
+- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_ntc`.
+- [x] **Step 3: Implement `aqn_ntc_cal_default`, `aqn_ntc_raw_to_celsius` e `aqn_ntc_fit_linear` em `ntc.c`.** Fonte da fórmula: `git -C ~/SmartSensorDesign/fish-finder-esp-idf show origin/totalmente-funcional:main/temperature_monitor.c`.
+- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_ntc` e os anteriores.
+- [x] **Step 5: Commit**
 
 ```bash
 git add firmware/components/aquanow_core firmware/tests/host/test_ntc.c
@@ -240,7 +240,7 @@ git commit -m "feat(core): conversão do NTC (fórmula do Fish Finder) e calibra
 - `aqn_ph_from_volts`: `pH = 7 + (V − v7) / (slope · (T + 273,15) / (t_cal_c + 273,15))`; o pH 7 não depende da temperatura; devolve `NAN` se `volts` for `NaN`.
 - `aqn_ph_cal_accept`: `|slope| / |nominal|` entre 0,92 e 1,02 **e** `|v7 − nominal_v7| ≤ v7_tol_v`. Os critérios da especificação (92–102 % e ±30 mV) pressupunham frente de pH de ganho conhecido; os valores nominais do PH4502C vêm da bancada (Task 11) e os números do teste são só fixtures da conta.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```c
 aqn_ph_point_t p2[2] = {{7.0f, 2.500f}, {4.0f, 3.040f}};
@@ -267,10 +267,10 @@ k.slope_v_ph = -0.180f; k.v7 = 2.54f;
 CHECK(!aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));                          /* offset de 40 mV */
 ```
 
-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_ph`.
-- [ ] **Step 3: Implement as três funções em `ph.c`.**
-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_ph` e os anteriores.
-- [ ] **Step 5: Commit**
+- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_ph`.
+- [x] **Step 3: Implement as três funções em `ph.c`.**
+- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_ph` e os anteriores.
+- [x] **Step 5: Commit**
 
 ```bash
 git add firmware/components/aquanow_core firmware/tests/host/test_ph.c
@@ -315,7 +315,7 @@ git commit -m "feat(core): conversão do pH em volts com compensação de temper
   ```
 - Comportamento: ciclo `PH_SETTLE → PH_SAMPLING → TEMP_SETTLE → TEMP_SAMPLING → IDLE`. `aqn_meas_init` chama `temp_power(false)` antes de qualquer outra coisa. O pH só é amostrado com `temp_power` em nível baixo e depois de `ph_settle_ms` desde a última chamada `temp_power(false)` (na primeira rodada, desde o primeiro `step`); a temperatura só com `temp_power` em nível alto e depois de `temp_settle_ms`. Cada `step` faz no máximo uma ação (uma amostra, uma troca de estado) e devolve `AQN_MEAS_EV_NONE` até uma fase fechar. Ao fechar a fase de temperatura, `temp_power(false)` é chamado antes de devolver o evento. `valid` é verdadeiro quando `used >= requested / 2`. Falha do ADC em todas as amostras gera um evento inválido (`used = 0`, `mean_counts = NAN`) e o ciclo continua. `aqn_meas_abort` chama `temp_power(false)` e volta a IDLE.
 
-- [ ] **Step 1: Write the failing test** — harness com hardware falso (`fake_t`: nível de `power`, `now`, instantes `t_off`/`t_on` da última troca, contadores de leituras por estado de `power`, menor tempo decorrido desde a troca em cada leitura, flag `temp_adc_fails`, nível de `power` no primeiro evento). `read_ph_raw` devolve 1800, `read_temp_raw` devolve 1818,4. Laço `for (t = t0; ...; t++) { fake.now = t; out = aqn_meas_step(&m, t); }` com passos de 1 ms.
+- [x] **Step 1: Write the failing test** — harness com hardware falso (`fake_t`: nível de `power`, `now`, instantes `t_off`/`t_on` da última troca, contadores de leituras por estado de `power`, menor tempo decorrido desde a troca em cada leitura, flag `temp_adc_fails`, nível de `power` no primeiro evento). `read_ph_raw` devolve 1800, `read_temp_raw` devolve 1818,4. Laço `for (t = t0; ...; t++) { fake.now = t; out = aqn_meas_step(&m, t); }` com passos de 1 ms.
 
 ```c
 /* test_never_both_active */
@@ -340,10 +340,10 @@ CHECK(ph_outputs >= 3 && temp_outputs >= 3);
 CHECK(f.min_ph_elapsed >= 200 && f.min_ph_elapsed < 100000);
 ```
 
-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_meas`.
-- [ ] **Step 3: Implement `aqn_meas_cfg_default`, `aqn_meas_init`, `aqn_meas_step`, `aqn_meas_abort` em `meas.c`**, usando as amostras num buffer fixo de `float[32]` dentro de `aqn_meas_t` e `aqn_stats_trimmed_mean` para a média; todo intervalo por subtração sem sinal.
-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_meas` e os anteriores.
-- [ ] **Step 5: Commit**
+- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_meas`.
+- [x] **Step 3: Implement `aqn_meas_cfg_default`, `aqn_meas_init`, `aqn_meas_step`, `aqn_meas_abort` em `meas.c`**, usando as amostras num buffer fixo de `float[32]` dentro de `aqn_meas_t` e `aqn_stats_trimmed_mean` para a média; todo intervalo por subtração sem sinal.
+- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_meas` e os anteriores.
+- [x] **Step 5: Commit**
 
 ```bash
 git add firmware/components/aquanow_core firmware/tests/host/test_meas.c
@@ -387,7 +387,7 @@ git commit -m "feat(core): máquina de estados de medição exclusiva entre pH e
   ```
 - Blob: 4 bytes de cabeçalho (magic `0xA5C0` little-endian, versão, reservado) + estrutura empacotada + CRC-32 de tudo que vem antes, em 4 bytes little-endian. `aqn_cfg_set_delta_t` só aceita valores de 0 a 6 em múltiplos de 0,1 (tolerância de 0,01 sobre o valor × 10); em caso de rejeição não altera a configuração.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```c
 aqn_cfg_t d = aqn_cfg_default();
@@ -423,10 +423,10 @@ CHECK(!aqn_cfg_set_delta_t(&c, NAN));
 CHECK(c.delta_t_x10 == 1);
 ```
 
-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_cfg`.
-- [ ] **Step 3: Implement as funções de `aqn_cfg.h` em `cfg.c`.** O CRC-32 é o mesmo algoritmo de `flow_crc32_ieee` em `~/flow-ultra/main/flow_packet.h:98-112` (polinômio refletido 0xEDB88320, inicial 0xFFFFFFFF, complemento no final).
-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_cfg` e os anteriores.
-- [ ] **Step 5: Commit**
+- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_cfg`.
+- [x] **Step 3: Implement as funções de `aqn_cfg.h` em `cfg.c`.** O CRC-32 é o mesmo algoritmo de `flow_crc32_ieee` em `~/flow-ultra/main/flow_packet.h:98-112` (polinômio refletido 0xEDB88320, inicial 0xFFFFFFFF, complemento no final).
+- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_cfg` e os anteriores.
+- [x] **Step 5: Commit**
 
 ```bash
 git add firmware/components/aquanow_core firmware/tests/host/test_cfg.c
@@ -462,7 +462,7 @@ git commit -m "feat(core): configuração com CRC, padrões seguros e validaçã
 - `aqn_window_on_ms`: `duty` `NaN` ou ≤ 0 dá 0; ≥ 1 dá `window_ms`; senão `duty · window_ms` arredondado ao milissegundo mais próximo, e um tempo menor que `min_on_ms` vira 0 se for menor que `min_on_ms / 2` e `min_on_ms` caso contrário.
 - `aqn_window_level`: a primeira chamada inicia a janela; dentro da janela devolve verdadeiro enquanto `now − t0 < on_ms`; ao completar `window_ms` começa outra janela com o `on_ms` pendente; `allowed == false` devolve falso na mesma chamada.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `test_pid.c`:
 ```c
@@ -515,10 +515,10 @@ CHECK(aqn_window_level(&w, t0 + 2999u, true));     /* cruza o zero do contador *
 CHECK(!aqn_window_level(&w, t0 + 3000u, true));
 ```
 
-- [ ] **Step 2: Run tests to verify they fail** — `firmware/tests/host/run.sh`; Expected: `FALHA test_pid` e `FALHA test_window`.
-- [ ] **Step 3: Implement `aqn_pid_init`, `aqn_pid_reset`, `aqn_pid_step` em `pid.c` e `aqn_window_on_ms`, `aqn_window_init`, `aqn_window_set_on`, `aqn_window_level` em `window.c`.** Para a integral, integrar `ki·e·dt` e travar em `[0, duty_max]` (integração condicional).
-- [ ] **Step 4: Run tests to verify they pass** — `firmware/tests/host/run.sh`; Expected: `PASS test_pid` e `PASS test_window`, com os anteriores.
-- [ ] **Step 5: Commit**
+- [x] **Step 2: Run tests to verify they fail** — `firmware/tests/host/run.sh`; Expected: `FALHA test_pid` e `FALHA test_window`.
+- [x] **Step 3: Implement `aqn_pid_init`, `aqn_pid_reset`, `aqn_pid_step` em `pid.c` e `aqn_window_on_ms`, `aqn_window_init`, `aqn_window_set_on`, `aqn_window_level` em `window.c`.** Para a integral, integrar `ki·e·dt` e travar em `[0, duty_max]` (integração condicional).
+- [x] **Step 4: Run tests to verify they pass** — `firmware/tests/host/run.sh`; Expected: `PASS test_pid` e `PASS test_window`, com os anteriores.
+- [x] **Step 5: Commit**
 
 ```bash
 git add firmware/components/aquanow_core firmware/tests/host/test_pid.c firmware/tests/host/test_window.c
@@ -556,7 +556,7 @@ git commit -m "feat(core): PID com antecipação e janela de 10 s com tempo mín
 - `aqn_safety_eval`: `heater_allowed` só se `heater_enabled && had_valid_reading && temp_valid`, `temp_c` não for `NaN`, esteja entre 0 e 50 °C (inclusive) e `temp_c <= tmax_c` (T igual a Tmax ainda é permitido; só `T > Tmax` desliga). Flags: `HEATER_ENABLED` espelha a entrada; `TEMP_SENSOR` se `!temp_valid`, `temp_c` for `NaN` ou fora de 0–50 °C; `OVERTEMP` se `temp_c > tmax_c`.
 - `aqn_ref_state`: idade até 600 s é `NORMAL`; até 21 600 s é `HOLD`; acima disso `SAFE`. `aqn_ref_flags`: `HOLD` dá `NO_REFERENCE`; `SAFE` dá `NO_REFERENCE | CONTINGENCY`; `NORMAL` dá 0. `aqn_setpoint_select`: `NORMAL` usa `live_c`, `HOLD` usa `last_c`, `SAFE` usa `safe_c`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```c
 aqn_safety_in_t in = { .temp_valid = true, .temp_c = 30.0f, .tmax_c = 35.0f,
@@ -592,10 +592,10 @@ CHECK_NEAR(aqn_setpoint_select(AQN_REF_HOLD,   28.0f, 27.0f, 20.0f), 27.0f, 1e-6
 CHECK_NEAR(aqn_setpoint_select(AQN_REF_SAFE,   28.0f, 27.0f, 20.0f), 20.0f, 1e-6f);
 ```
 
-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_safety`.
-- [ ] **Step 3: Implement as funções de `aqn_safety.h` em `safety.c`.**
-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_safety` e os anteriores (9 testes `PASS`: board, stats, ntc, ph, meas, cfg, pid, window, safety).
-- [ ] **Step 5: Commit**
+- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_safety`.
+- [x] **Step 3: Implement as funções de `aqn_safety.h` em `safety.c`.**
+- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_safety` e os anteriores (9 testes `PASS`: board, stats, ntc, ph, meas, cfg, pid, window, safety).
+- [x] **Step 5: Commit**
 
 ```bash
 git add firmware/components/aquanow_core firmware/tests/host/test_safety.c
@@ -628,10 +628,10 @@ git commit -m "feat(core): intertravamentos, boot seguro e contingência da refe
   esp_err_t cfg_store_save(const aqn_cfg_t *in);
   ```
 
-- [ ] **Step 1: Implement `adc_shared`** adaptando `git -C ~/SmartSensorDesign/fish-finder-esp-idf show origin/totalmente-funcional:main/adc_shared.c` (um handle por unidade, criado na primeira chamada; só chamar durante a inicialização, antes das tarefas).
-- [ ] **Step 2: Implement `sensors_hw`.** Uma amostra por chamada de `read_ph_raw` e `read_temp_raw` (contagem bruta 0–4095); `temp_power` aciona o GPIO19; `sensors_hw_ph_volts` usa a calibração `curve fitting` da IDF para ADC1 a 12 dB e devolve falso se a eFuse não trouxer calibração (a estação então marca falha de pH, flag 3). Contagens brutas no NTC, como no Fish Finder.
-- [ ] **Step 3: Implement `heater_hw` e `cfg_store`.** `heater_hw_init_safe` configura o GPIO7 como saída já em nível baixo; `cfg_store_load` usa `aqn_cfg_load_or_default` e nunca devolve erro por blob corrompido (devolve os padrões).
-- [ ] **Step 4: Build**
+- [x] **Step 1: Implement `adc_shared`** adaptando `git -C ~/SmartSensorDesign/fish-finder-esp-idf show origin/totalmente-funcional:main/adc_shared.c` (um handle por unidade, criado na primeira chamada; só chamar durante a inicialização, antes das tarefas).
+- [x] **Step 2: Implement `sensors_hw`.** Uma amostra por chamada de `read_ph_raw` e `read_temp_raw` (contagem bruta 0–4095); `temp_power` aciona o GPIO19; `sensors_hw_ph_volts` usa a calibração `curve fitting` da IDF para ADC1 a 12 dB e devolve falso se a eFuse não trouxer calibração (a estação então marca falha de pH, flag 3). Contagens brutas no NTC, como no Fish Finder.
+- [x] **Step 3: Implement `heater_hw` e `cfg_store`.** `heater_hw_init_safe` configura o GPIO7 como saída já em nível baixo; `cfg_store_load` usa `aqn_cfg_load_or_default` e nunca devolve erro por blob corrompido (devolve os padrões).
+- [x] **Step 4: Build**
 
 Run: `. $IDF_PATH/export.sh && cd firmware/station && idf.py build`
 Expected: `Project build complete`, sem avisos novos nos arquivos de `main/`.
@@ -641,7 +641,7 @@ Expected: `Project build complete`, sem avisos novos nos arquivos de `main/`.
   - Com analisador lógico ou osciloscópio, o GPIO19 fica em nível baixo durante as amostras de pH e em nível alto durante as de temperatura.
   - Com o NTC em água a uma temperatura conhecida, `aqn_ntc_raw_to_celsius` indica essa temperatura com erro de até 1 °C (antes da calibração por sonda).
   - Aquecendo o NTC com a mão, a contagem **diminui** (confirma a topologia assumida na Task 3; se aumentar, parar e abrir a pendência de topologia do roadmap).
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add firmware/station
@@ -671,11 +671,13 @@ git commit -m "feat(station): camada de hardware com ADC compartilhado, sensores
 - Ordem de `app_main`: `heater_hw_init_safe()` **antes de tudo**, depois NVS, `cfg_store_load`, `sensors_hw_init`, `control_task_start`.
 - A tarefa de controle chama `aqn_meas_step` a cada 1 ms. No evento `TEMP`: converte com `aqn_ntc_raw_to_celsius`, atualiza `had_valid_reading` na primeira leitura válida. No evento `PH`: converte contagens em volts e em pH com a temperatura mais recente; se o evento for inválido ou `sensors_hw_ph_volts` falhar, `ph_valid = false` e a flag `AQN_FLAG_PH_SENSOR` sobe (o aquecedor não depende do pH). A cada início de janela de 10 s: seleciona o setpoint (nesta fase só `OFF` e `FIXED`; `FIXED` usa `fixed_setpoint_x10`), roda o PID com `ref_rate = 0` e `delta_t = 0`, converte em tempo ligado com `aqn_window_on_ms` (janela 10 000 ms, mínimo 1000 ms). A cada passo de 1 ms: `aqn_safety_eval` e `aqn_window_level` decidem `heater_hw_set`, e nenhuma condição de `aqn_safety_eval` pode ser atrasada para a próxima janela.
 
-- [ ] **Step 1: Implement `control_task` e o `app_main` na ordem acima**, com um log por ciclo de pH/temperatura (`T=..., pH=..., sp=..., duty=..., flags=0x...`).
-- [ ] **Step 2: Build**
+- [x] **Step 1: Implement `control_task` e o `app_main` na ordem acima**, com um log por ciclo de pH/temperatura (`T=..., pH=..., sp=..., duty=..., flags=0x...`).
+- [x] **Step 2: Build**
 
-Run: `. $IDF_PATH/export.sh && cd firmware/station && idf.py build` e `idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.bench" build`
-Expected: os dois compilam (`Project build complete`).
+Run: `. $IDF_PATH/export.sh && cd firmware/station && idf.py build` e, para a bancada, `idf.py -B build-bench -D SDKCONFIG=build-bench/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.bench" build` (o `SDKCONFIG_DEFAULTS` só vale quando ainda não existe um `sdkconfig`, por isso o diretório e o `sdkconfig` separados).
+Expected: os dois compilam (`Project build complete`) e `CONFIG_AQN_BENCH_MODE=y` aparece só em `build-bench/sdkconfig`.
+
+> **Acréscimo feito na execução:** `aqn_temp_is_fresh` e `AQN_TEMP_MAX_AGE_MS` (5000 ms) em `aqn_safety`, com testes. Uma leitura de temperatura mais velha que 5 s (medição travada) conta como inválida e desliga o aquecedor; sem isso a última temperatura manteria o aquecedor ligado.
 
 - [ ] **Step 3: Verificação em bancada com o aquecedor trocado por LED ou carga fictícia no AO3400** (nunca com o aquecedor real nem com 220 V). Criar a bancada com setpoint 2 °C acima da água. Conferir:
   - Boot: com o NTC desconectado, GPIO7 permanece em nível baixo desde o reset (multímetro) e o log mostra `TEMP_SENSOR` (flag 2).
@@ -683,7 +685,7 @@ Expected: os dois compilam (`Project build complete`).
   - Sobretemperatura: reduzir `AQN_BENCH_TMAX_X10` para abaixo da temperatura da água e regravar; o GPIO7 vai a nível baixo em menos de 2 s a partir da leitura e a flag 4 aparece.
   - NTC desconectado durante a operação (aquecedor ligado): GPIO7 vai a nível baixo em menos de 2 s e a flag 2 aparece.
   - Reinício forçado (botão EN) com o aquecedor ligado: GPIO7 em nível baixo logo após o reset e sem religar antes da primeira leitura válida.
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add firmware/station
