@@ -46,7 +46,7 @@ Numeração da especificação inicial: bit 1 aquecedor habilitado; bit 2 falha 
 
 ### Qualidade atribuída pelo servidor
 
-0 válida; 1 suspeita (pH fora de 0 a 14, temperatura fora de −5 a 60 °C, potência fora de 0 a 100, salto brusco de temperatura, ou `ts` com mais de 10 min no futuro ou mais de 8 dias no passado); 2 inválida (período anotado como manutenção ou calibração); 3 recebida com atraso (`atrasado` verdadeiro). A leitura atrasada é gravada, mas não atualiza o último contato da estação, não gera alarme e não vai ao vivo. A detecção de "estação offline" usa o relógio do **servidor**, nunca o `ts` da estação.
+0 válida; 1 suspeita (temperatura fora de 0 a 45 °C, pH fora de 3 a 11, potência fora de 0 a 100, salto de temperatura maior que 2 °C em relação à leitura de até 5 min antes, ou `ts` com mais de 10 min no futuro ou mais de 8 dias no passado); 2 inválida (período anotado como manutenção ou calibração de pH aberta no servidor); 3 recebida com atraso (`atrasado` verdadeiro). Precedência: 2, depois 1, depois 3, depois 0. A leitura atrasada é gravada, mas não atualiza o último contato da estação, não gera alarme e não vai ao vivo. A detecção de "estação offline" usa o relógio do **servidor**, nunca o `ts` da estação.
 
 ## Eventos, status e comandos
 
