@@ -2,7 +2,7 @@
 
 Sistema que mede temperatura e pH em 42 caixas d'água do Nupélia/UEM e controla o aquecimento de 21 delas (tanques aquecidos seguem a temperatura dos naturais + ΔT, desvio máximo ±0,2 °C). Desenvolvido pela Smart Sensor Design, contratado pelo Itaipu Parquetec. Idioma do projeto: pt-BR.
 
-Estado: fase de planejamento (2026-11-27). Ainda não há código neste repositório. O esboço antigo está no zip descrito em [docs/esboco.md](docs/esboco.md).
+Estado (2026-11-27): Fase 1 (firmware da estação) em andamento. O núcleo de medição e controle está em `firmware/components/aquanow_core`, testado no PC (`firmware/tests/host/run.sh`); a camada ESP-IDF em `firmware/station` compila, mas falta a verificação em bancada. Progresso por tarefa em [docs/superpowers/plans/](docs/superpowers/plans/). O esboço antigo está no zip descrito em [docs/esboco.md](docs/esboco.md) e não foi copiado.
 
 ## Ordem de autoridade das fontes
 

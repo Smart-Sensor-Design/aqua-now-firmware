@@ -678,6 +678,11 @@ Run: `. $IDF_PATH/export.sh && cd firmware/station && idf.py build` e, para a ba
 Expected: os dois compilam (`Project build complete`) e `CONFIG_AQN_BENCH_MODE=y` aparece só em `build-bench/sdkconfig`.
 
 > **Acréscimo feito na execução:** `aqn_temp_is_fresh` e `AQN_TEMP_MAX_AGE_MS` (5000 ms) em `aqn_safety`, com testes. Uma leitura de temperatura mais velha que 5 s (medição travada) conta como inválida e desliga o aquecedor; sem isso a última temperatura manteria o aquecedor ligado.
+>
+> **Acréscimos da revisão final** (detalhes no ledger da execução):
+> - `aqn_meas` invalida a fase com **qualquer** amostra no trilho do ADC (`<= 0` ou `>= 4095`), no pH e na temperatura, e na temperatura também com espalhamento (`max − min`) acima de `AQN_MEAS_MAX_TEMP_SPREAD_COUNTS` (100, provisório). A média robusta de 2σ sozinha deixava um contato intermitente no NTC virar uma temperatura falsa "válida". A saída expõe `min_counts`, `max_counts` e `rail_samples`.
+> - A lógica da tarefa de controle foi extraída para `aqn_ctrl` (núcleo, testada em `test_ctrl`); `control_task.c` ficou uma cola fina.
+> - A tarefa de controle se inscreve no watchdog de tarefas (`esp_task_wdt_add` e `esp_task_wdt_reset`).
 
 - [ ] **Step 3: Verificação em bancada com o aquecedor trocado por LED ou carga fictícia no AO3400** (nunca com o aquecedor real nem com 220 V). Criar a bancada com setpoint 2 °C acima da água. Conferir:
   - Boot: com o NTC desconectado, GPIO7 permanece em nível baixo desde o reset (multímetro) e o log mostra `TEMP_SENSOR` (flag 2).
@@ -685,6 +690,8 @@ Expected: os dois compilam (`Project build complete`) e `CONFIG_AQN_BENCH_MODE=y
   - Sobretemperatura: reduzir `AQN_BENCH_TMAX_X10` para abaixo da temperatura da água e regravar; o GPIO7 vai a nível baixo em menos de 2 s a partir da leitura e a flag 4 aparece.
   - NTC desconectado durante a operação (aquecedor ligado): GPIO7 vai a nível baixo em menos de 2 s e a flag 2 aparece.
   - Reinício forçado (botão EN) com o aquecedor ligado: GPIO7 em nível baixo logo após o reset e sem religar antes da primeira leitura válida.
+  - NTC com mau contato (soltar e reconectar o conector várias vezes, ou encostar e afastar o fio) com o aquecedor ligado: o log mostra `rail=` diferente de zero, a leitura sai `INVALIDA`, o GPIO7 vai a nível baixo em menos de 2 s e a flag 2 aparece; o aquecedor não volta a ligar enquanto o contato falhar.
+  - Tarefa de controle travada (acrescentar temporariamente um laço infinito dentro de `control_loop`): o watchdog de tarefas reinicia a estação em cerca de 5 s e o GPIO7 volta ao nível baixo do reset.
 - [x] **Step 4: Commit**
 
 ```bash
@@ -703,7 +710,7 @@ git commit -m "feat(station): tarefa de controle com PID, intertravamentos e mod
 **Interfaces:**
 - Consumes: estação da Task 10 e as funções de calibração das Tasks 3 e 4.
 
-- [ ] **Step 1: Calibrar as sondas de temperatura.** Com todas as sondas disponíveis no mesmo banho e um termômetro de referência, registrar a contagem média de cada estação a 15, 25 e 35 °C. Para cada estação, `aqn_ntc_fit_linear` gera `gain` e `offset_c`. Gravar na NVS por `cfg_store_save` e registrar no ensaio.
+- [ ] **Step 1: Calibrar as sondas de temperatura.** Com todas as sondas disponíveis no mesmo banho e um termômetro de referência, registrar a contagem média de cada estação a 15, 25 e 35 °C. Para cada estação, `aqn_ntc_fit_linear` gera `gain` e `offset_c`. Gravar na NVS por `cfg_store_save` e registrar no ensaio. Registrar também o espalhamento típico (`max_counts − min_counts` no log) das 20 amostras com o NTC parado e ajustar `AQN_MEAS_MAX_TEMP_SPREAD_COUNTS` (hoje 100, provisório) para cerca de 3 vezes esse valor.
 - [ ] **Step 2: Verificar a meta.** Repetir a medição com a calibração aplicada. Passa se a diferença entre sondas for ≤ 0,05 °C e o erro absoluto ≤ 0,1 °C. Se não passar, **não alterar a meta**: registrar os números e abrir uma decisão em `docs/pendencias.md` (por exemplo, calibração com mais pontos, ADC externo ou troca do sensor) para o responsável decidir.
 - [ ] **Step 3: Calibrar o pH e fixar os nominais.** Tampões 7 e 4 (e 10 se for 3 pontos) com `aqn_ph_cal_fit`; registrar `v7` e `slope_v_ph` de cada módulo e definir `nominal_slope_v_ph`, `nominal_v7` e `v7_tol_v` de `aqn_ph_cal_accept`. Registrar também a faixa de tensão do PO e confirmar que não passa de 3,3 V na faixa de pH do experimento.
 - [ ] **Step 4: Medir os tempos de assentamento.** Com o eletrodo no tampão, gravar contagens de pH em função do tempo depois que o GPIO19 vai a nível baixo (e a temperatura depois que vai a nível alto). Definir `ph_settle_ms` e `temp_settle_ms` como o tempo em que a leitura entra e permanece a 1 contagem do valor final, com folga de 50 %.
