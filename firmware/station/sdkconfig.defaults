@@ -1,0 +1,13 @@
+# Alvo e console (UART0, GPIO43/44; a USB nativa não é usada porque o GPIO19 é saída)
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+# Tick de 1 ms: o intervalo de 5 ms entre amostras do ADC exige essa resolução
+CONFIG_FREERTOS_HZ=1000
+
+# Supervisão: watchdog das tarefas com reinício, e detector de brownout
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_BROWNOUT_DET=y
+
+# Tamanho de flash e partições ficam para a Fase 4 (OTA)
