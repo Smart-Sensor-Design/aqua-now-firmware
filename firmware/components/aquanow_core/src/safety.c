@@ -30,6 +30,12 @@ aqn_safety_out_t aqn_safety_eval(const aqn_safety_in_t *in)
     return o;
 }
 
+bool aqn_temp_is_fresh(bool have_reading, uint32_t last_reading_ms, uint32_t now_ms,
+                       uint32_t max_age_ms)
+{
+    return have_reading && (uint32_t)(now_ms - last_reading_ms) <= max_age_ms;
+}
+
 aqn_ref_state_t aqn_ref_state(uint32_t age_s)
 {
     if (age_s <= REF_HOLD_S) {

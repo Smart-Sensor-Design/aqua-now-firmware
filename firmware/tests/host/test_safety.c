@@ -59,6 +59,17 @@ int main(void) {
     CHECK_NEAR(aqn_setpoint_select(AQN_REF_HOLD,   28.0f, 27.0f, 20.0f), 27.0f, 1e-6f);
     CHECK_NEAR(aqn_setpoint_select(AQN_REF_SAFE,   28.0f, 27.0f, 20.0f), 20.0f, 1e-6f);
 
+    /* validade da leitura: uma medição travada não pode manter o aquecedor ligado
+     * com a última temperatura. Vale por max_age_ms; sem leitura ou mais velha, não. */
+    CHECK(AQN_TEMP_MAX_AGE_MS == 5000u);
+    CHECK(!aqn_temp_is_fresh(false, 0, 100, 5000));                /* nunca houve leitura */
+    CHECK(aqn_temp_is_fresh(true, 1000, 1000, 5000));              /* agora */
+    CHECK(aqn_temp_is_fresh(true, 1000, 6000, 5000));              /* exatamente 5000 ms: ainda vale */
+    CHECK(!aqn_temp_is_fresh(true, 1000, 6001, 5000));             /* 5001 ms: vencida */
+    CHECK(aqn_temp_is_fresh(true, 0xFFFFFF00u, 0x000000FFu, 5000));/* volta do contador: 511 ms */
+    CHECK(!aqn_temp_is_fresh(true, 0xFFFFFF00u, 0x00001800u, 5000));/* depois da volta: 6400 ms */
+    CHECK(!aqn_temp_is_fresh(true, 6000, 1000, 5000));             /* relógio "voltou": vencida */
+
     /* numeração das flags: a da especificação */
     CHECK(AQN_FLAG_HEATER_ENABLED == (1u << 1) && AQN_FLAG_TEMP_SENSOR == (1u << 2));
     CHECK(AQN_FLAG_PH_SENSOR == (1u << 3) && AQN_FLAG_OVERTEMP == (1u << 4));

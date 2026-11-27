@@ -42,6 +42,14 @@ typedef struct {
  * OVERTEMP se temp_c > tmax_c. */
 aqn_safety_out_t aqn_safety_eval(const aqn_safety_in_t *in);
 
+/* Validade da leitura de temperatura. Se a medição travar, a última temperatura
+ * não pode manter o aquecedor ligado: a leitura vale por max_age_ms (cerca de 3
+ * ciclos de medição) e, vencida ou inexistente, conta como inválida. A idade usa
+ * subtração sem sinal, então a volta do contador de ms não a falsifica. */
+#define AQN_TEMP_MAX_AGE_MS 5000u
+bool aqn_temp_is_fresh(bool have_reading, uint32_t last_reading_ms, uint32_t now_ms,
+                       uint32_t max_age_ms);
+
 typedef enum { AQN_REF_NORMAL, AQN_REF_HOLD, AQN_REF_SAFE } aqn_ref_state_t;
 
 /* Idade da última referência recebida: até 600 s NORMAL; até 21 600 s HOLD
