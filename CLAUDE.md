@@ -33,3 +33,5 @@ Perguntas abertas de hardware, de contrato e de escopo estão em [docs/pendencia
 | [docs/arquitetura.md](docs/arquitetura.md) | Camadas, ESP-NOW, protocolo, MQTT, back-end, app, alarmes (base da especificação inicial) |
 | [docs/esboco.md](docs/esboco.md) | O que o esboço do zip tem, o que reaproveitar e o que conflita |
 | [docs/pendencias.md](docs/pendencias.md) | Perguntas e decisões em aberto |
+| [docs/superpowers/plans/2026-11-27-roadmap.md](docs/superpowers/plans/2026-11-27-roadmap.md) | Roadmap de todas as fases, com caixas para marcar o progresso |
+| [docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md](docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md) | Plano detalhado da Fase 1 (firmware da estação), passo a passo com testes |

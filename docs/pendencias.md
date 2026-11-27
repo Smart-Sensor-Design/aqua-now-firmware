@@ -12,6 +12,9 @@ Atualizado em 2026-11-27. Marcar como resolvido e registrar a resposta quando fe
 - [ ] A tensão da bateria, a corrente do aquecedor, a boia, a falta de rede e a umidade interna ainda existem? Sem hardware, os intertravamentos correspondentes saem do projeto.
 - [ ] WROOM-1 (antena PCB) ou WROOM-1U (antena externa)?
 - [ ] Precisão do NTC: como garantir ≤0,05 °C entre sondas e ±0,2 °C no controle? Planejar calibração por sensor e ensaio.
+- [ ] Topologia do NTC (no lado do GND ou do 3,3 V; ponte Wheatstone). A fórmula do Fish Finder (`temperature_monitor.c`, branch `totalmente-funcional`) equivale a NTC no lado do GND, mas o comentário do próprio código diz o contrário.
+- [ ] Existe resistor de pull-down no gate do AO3400? O GPIO7 flutua durante reset e boot.
+- [ ] Setpoint fixo de segurança para mais de 6 h sem referência: o padrão provisório do firmware é 20 °C, definir com o Nupélia.
 
 ## Contrato e prazo (decisão comercial, não técnica)
 
