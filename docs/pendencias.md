@@ -45,3 +45,6 @@ Atualizado em 2026-11-27. Marcar como resolvido e registrar a resposta quando fe
 - [ ] Firmware (`aqn_ph_cal_accept`, `firmware/components/aquanow_core/src/ph.c`): compara |inclinação| e aceitaria uma calibração de pH com o sinal trocado (eletrodo ligado ao contrário). O back-end exige o mesmo sinal da nominal; alinhar o firmware na bancada e acrescentar o teste em `test_ph.c`.
 - [ ] Nominais do PH4502C (inclinação em V/pH, tensão em pH 7 e tolerância): medir na bancada e gravar com `PATCH /experimento`. Sem eles o back-end não aceita nenhuma calibração de pH.
 - [ ] Formato dos resultados de calibração (`volts`, `v7`, `inclinacao_v_ph`, `t_cal_c`): conferir com o protocolo da estação (Fase 2) e com o gateway (Fase 3); está em `docs/contrato-mqtt.md`.
+- [ ] Versões do `backend/requirements.txt` estão em `>=`: cada build da imagem instala as mais novas. Fixar (por exemplo com `uv pip compile`) antes do primeiro deploy, para que o que foi testado seja o que sobe; o `docs/openapi.json` também depende das versões do FastAPI e do Pydantic.
+- [ ] Mosquitto: `acl` e `passwd` devem ficar em modo 600 no servidor (hoje ele só avisa; versões futuras recusam arquivo legível por todos). Criar usuário novo exige `docker restart aquanow-mosquitto`, porque o broker já largou os privilégios e não relê arquivo 600 num SIGHUP.
+

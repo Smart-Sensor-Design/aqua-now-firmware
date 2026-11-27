@@ -12,3 +12,7 @@ __pycache__/
 *.pyc
 
 build-*/
+
+# segredos que o servidor gera (backend/deploy/scripts/*): senhas do MQTT e certificados com as chaves
+backend/deploy/mosquitto/passwd
+backend/deploy/mosquitto/certs/
