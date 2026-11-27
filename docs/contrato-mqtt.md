@@ -50,4 +50,21 @@ Numeração da especificação inicial: bit 1 aquecedor habilitado; bit 2 falha 
 
 ## Eventos, status e comandos
 
-Mantêm o formato do esboço (`backend/app/ingest.py`) e serão fechados junto com o protocolo da estação (Fase 2) e com o gateway (Fase 3): eventos com `tanque`, `tipo` (`hello` ou `evento`), `codigo`, `ativo`, `valor`, `mac`, `firmware`, `estacao`, `config_hash`; status com `online`; resultados com `cmd_id`, `codigo`, `erro`, `valor`. Os códigos de evento de hardware que não existe mais (nível baixo, rede elétrica, corrente) ficam reservados.
+Mantêm o formato do esboço (`backend/app/ingest.py`) e serão fechados junto com o protocolo da estação (Fase 2) e com o gateway (Fase 3): eventos com `tanque`, `tipo` (`hello` ou `evento`), `codigo`, `ativo`, `valor`, `mac`, `firmware`, `estacao`, `config_hash`; status com `online`; resultados com `cmd_id`, `codigo` (0 ok, 1 e 2 rejeitado, 3 e 4 erro), `erro`. Os códigos de evento de hardware que não existe mais (nível baixo, rede elétrica, corrente) ficam reservados.
+
+### Calibração de pH (resultado dos comandos `cal_ponto` e `cal_aplicar`)
+
+Em volts, contra os nominais do experimento (o módulo PH4502C tem ganho próprio, ajustado por trimpot).
+
+- `cal_ponto`: o comando leva o tampão em `valor` (pH × 1000) e o lote em `justificativa` (`lote:L123`). O resultado com `codigo` 0 traz `volts` (V do PO) e `temp` (°C da água). Sem `volts` o ponto é recusado: o comando fica em `erro` e o ponto não conta para aplicar (mínimo de 2).
+- `cal_aplicar`: o resultado com `codigo` 0 traz o ajuste da estação, `v7` (V em pH 7), `inclinacao_v_ph` (V por unidade de pH, negativa) e `t_cal_c` (°C da calibração). O **servidor** decide se vale, igual ao núcleo do firmware (`aqn_ph_cal_accept`): inclinação entre 92 % e 102 % da nominal, **com o mesmo sinal**, e `v7` a no máximo a tolerância do nominal. Os nominais ficam no experimento (`PATCH /experimento`: `ph_inclinacao_nominal_v_ph`, `ph_v7_nominal`, `ph_v7_tolerancia_v`) e **não têm padrão**: sem eles nenhuma calibração é aceita. Recusada, o comando termina em `rejeitado` e `resultado.motivo` diz por quê (o mesmo texto vai para `GET /tanques/{id}`, em `calibracoes[].motivo`); sem `v7` ou inclinação, termina em `erro`. `codigo` diferente de 0 é recusa da própria estação.
+- Só calibração aceita atualiza a idade da última calibração (`calibracao_ph_dias` em `/saude`); a sessão de calibração fecha de qualquer jeito.
+
+### Calibração do NTC (comando `temp_cal`)
+
+`T_corrigida = ganho · T_medida + offset_c`, do banho de 3 pontos. `POST /calibracoes/temperatura` envia dois comandos por tanque: `param` 0 com `valor` = `offset_c` × 1000 e `param` 1 com `valor` = `ganho` × 1 000 000 (inteiros). Os coeficientes valem de 0,95 a 1,05 (ganho) e ±2 °C (offset); os dois campos são obrigatórios.
+
+### Números que não são medida
+
+- **Telemetria:** `NaN`, `Infinity` ou um número que estoura o ponto flutuante (`1e999`) em `temp`, `ph`, `ph_v`, `setpoint`, `ref` ou `potencia` vira campo ausente e a leitura fica com qualidade 1. O resto da mensagem é aproveitado.
+- **Eventos, status e resultados:** JSON com `NaN`, `Infinity` ou número que estoura não é JSON válido e a mensagem inteira é descartada (log `JSON inválido`).
