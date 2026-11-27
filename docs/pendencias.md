@@ -4,7 +4,9 @@ Atualizado em 2026-11-27. Marcar como resolvido e registrar a resposta quando fe
 
 ## Hardware (bloqueiam o firmware da estação)
 
-- [ ] Como o módulo PH4502C é desligado entre as medições? Só o GPIO19 (ESP V) liga/desliga um sensor, e ele alimenta a temperatura.
+- [x] Como o módulo PH4502C é desligado entre as medições? Resolvido pela nota do responsável: o PH4502C fica sempre alimentado e só o NTC é chaveado pelo GPIO19 (ver docs/hardware.md).
+- [ ] Tempos de assentamento do pH depois de desligar o NTC, e do NTC depois de ligar o GPIO19: medir em bancada.
+- [ ] Como o PH4502C é alimentado (5 V?) e como o PO chega ao GPIO2 (a saída pode passar de 3,3 V em pH baixo)? Está nas outras folhas do esquemático.
 - [ ] GPIO19 é o pino USB D− do S3. Como saída, a USB nativa some e a gravação/console ficam só pela UART0. Confirmar.
 - [ ] O que está nas outras 7 folhas do esquemático? Alimentação, nobreak, aquecedor, conectores.
 - [ ] A tensão da bateria, a corrente do aquecedor, a boia, a falta de rede e a umidade interna ainda existem? Sem hardware, os intertravamentos correspondentes saem do projeto.

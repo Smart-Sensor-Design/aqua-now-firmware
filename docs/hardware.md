@@ -34,6 +34,14 @@ Ciclo: o pH lê até 32 amostras e desliga; liga a temperatura e lê; desliga; r
 
 Consequência: o firmware precisa de uma máquina de estados exclusiva de medição (pH ↔ temperatura). A tarefa de sensores da especificação inicial (temperatura a cada 1 s e pH a cada 2 s, em paralelo) não serve como estava.
 
+**Como o firmware implementa a exclusão** (leitura da nota do responsável; só o GPIO19 é alimentação chaveável no esquemático): o PH4502C fica sempre alimentado e só o NTC é chaveado, pelo GPIO19 (ESP V). Ciclo:
+
+1. GPIO19 em nível baixo (NTC sem tensão) → espera de assentamento → pH: até 32 amostras no GPIO2.
+2. GPIO19 em nível alto → espera de assentamento → temperatura: amostras no GPIO8.
+3. GPIO19 em nível baixo de novo e repete.
+
+O pH é lido enquanto o NTC está sem tensão, porque a corrente do NTC passa pela água e desloca a leitura do eletrodo. Os tempos de assentamento depois de cada troca precisam ser medidos em bancada.
+
 ## O que mudou frente à especificação inicial
 
 | Item | Especificação inicial | Agora |
@@ -53,7 +61,7 @@ A meta da especificação era ≤0,05 °C entre sondas e ±0,2 °C no controle, 
 
 ## Pontos em aberto de hardware
 
-1. Como o módulo PH4502C é desligado? Só o GPIO19 (ESP V) liga e desliga um sensor, e ele alimenta a temperatura.
+1. ~~Como o módulo PH4502C é desligado?~~ Resolvido pela nota do responsável: ele fica sempre alimentado e só o NTC é chaveado (GPIO19). Falta medir os tempos de assentamento em bancada.
 2. GPIO19 é o pino USB D− do S3. Como saída, a USB nativa deixa de funcionar e a gravação/console ficam só pela UART0. Confirmar no firmware.
 3. O que está nas outras 7 folhas do esquemático (alimentação, nobreak, aquecedor, conectores)?
 4. WROOM-1 ou WROOM-1U (antena)?
