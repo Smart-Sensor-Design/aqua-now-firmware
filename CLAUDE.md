@@ -35,3 +35,4 @@ Perguntas abertas de hardware, de contrato e de escopo estão em [docs/pendencia
 | [docs/pendencias.md](docs/pendencias.md) | Perguntas e decisões em aberto |
 | [docs/superpowers/plans/2026-11-27-roadmap.md](docs/superpowers/plans/2026-11-27-roadmap.md) | Roadmap de todas as fases, com caixas para marcar o progresso |
 | [docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md](docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md) | Plano detalhado da Fase 1 (firmware da estação), passo a passo com testes |
+| [docs/superpowers/plans/2026-11-27-backend.md](docs/superpowers/plans/2026-11-27-backend.md) | Plano detalhado da Fase 5 (back-end e deploy no VPS), passo a passo com testes |
