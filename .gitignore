@@ -1,0 +1,12 @@
+.DS_Store
+.env
+*.env.local
+node_modules/
+dist/
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+__pycache__/
+.venv/
+*.pyc

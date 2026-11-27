@@ -1,0 +1,39 @@
+# Pendências e decisões em aberto
+
+Atualizado em 2026-11-27. Marcar como resolvido e registrar a resposta quando fechar.
+
+## Hardware (bloqueiam o firmware da estação)
+
+- [ ] Como o módulo PH4502C é desligado entre as medições? Só o GPIO19 (ESP V) liga/desliga um sensor, e ele alimenta a temperatura.
+- [ ] GPIO19 é o pino USB D− do S3. Como saída, a USB nativa some e a gravação/console ficam só pela UART0. Confirmar.
+- [ ] O que está nas outras 7 folhas do esquemático? Alimentação, nobreak, aquecedor, conectores.
+- [ ] A tensão da bateria, a corrente do aquecedor, a boia, a falta de rede e a umidade interna ainda existem? Sem hardware, os intertravamentos correspondentes saem do projeto.
+- [ ] WROOM-1 (antena PCB) ou WROOM-1U (antena externa)?
+- [ ] Precisão do NTC: como garantir ≤0,05 °C entre sondas e ±0,2 °C no controle? Planejar calibração por sensor e ensaio.
+
+## Contrato e prazo (decisão comercial, não técnica)
+
+- [ ] Prazo: 60 dias após o pagamento (proposta) ou "a combinar" a partir do pedido de compra (escopo do cliente)? A multa por atraso é de 0,5 % por dia.
+- [ ] Pagamento: 100 % no pedido (proposta) ou após nota fiscal validada (escopo do cliente)?
+- [ ] Local de entrega: Bloco T10 (proposta) ou Bloco H90, sala 16 (escopo do cliente)?
+
+## Escopo do produto (da especificação inicial, "Pontos em aberto")
+
+- [ ] Cenários: só +3 °C, ou +3 °C e +5 °C ao mesmo tempo? Quantos tanques por grupo (21/10/11 ou 14/14/14, que exige 7 estações C a mais)? Faixa de pH esperada.
+- [ ] Referência pela média dos naturais ou por tanque par?
+- [ ] Aquecedor: volume e dimensões das caixas, tipo, potência por tanque, tensão (127 ou 220 V) e se o fornecimento é nosso.
+- [ ] Capacidade elétrica disponível para os 21 aquecedores e pontos de tomada em cada tanque.
+- [ ] Layout físico: posição dos 42 tanques, distâncias, local do gateway e do roteador 5G, sombreamento.
+- [ ] Boia de nível, termostato de segurança e bomba de recirculação ou aeração em todos os tanques: incluir?
+- [ ] Hospedagem após a entrega: quem paga servidor e domínio, e por quanto tempo a SSD mantém a plataforma.
+- [ ] Canal de alarmes: só no app, ou também push/e-mail/Telegram/WhatsApp (fora do contrato atual).
+- [ ] Distribuição: só PWA, ou também lojas (conta Apple tem custo anual; fora do contrato atual).
+- [ ] Eletrodos de pH são consumíveis (troca a cada 6–12 meses): estoque de reserva e quem compra.
+- [ ] Intervalo de envio (60 s proposto) e retenção dos dados brutos.
+- [ ] Custo da BOM por estação contra a meta (≈ R$ 2.101 por tanque com software, instalação e treinamento).
+- [ ] Prazo de importação das PCIs frente aos 60 dias: fabricante nacional ou frete expresso.
+
+## Técnicas
+
+- [ ] Confirmar ESP-IDF 5.x em C como stack (a especificação e o esboço usam; o responsável não confirmou).
+- [ ] Onde e como o esboço do zip entra no repositório (base a adaptar ou só referência).
