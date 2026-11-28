@@ -4,7 +4,7 @@ Sistema que mede temperatura e pH em 42 caixas d'água do Nupélia/UEM e control
 
 Estado (2026-11-27): Fase 1 (firmware da estação) em andamento. O núcleo de medição e controle está em `firmware/components/aquanow_core`, testado no PC (`firmware/tests/host/run.sh`); a camada ESP-IDF em `firmware/station` compila, mas falta a verificação em bancada. Progresso por tarefa em [docs/superpowers/plans/](docs/superpowers/plans/). O esboço antigo está no zip descrito em [docs/esboco.md](docs/esboco.md) e não foi copiado.
 
-Back-end (Fase 5): tarefas 1 a 12 prontas e testadas, inclusive de ponta a ponta com Mosquitto e TimescaleDB de verdade ([backend/README.md](backend/README.md)). Publicado em 28/11/2026 no VPS do smart-infra: `https://aquanow.smartsensordesign.com` (API) e broker MQTT TLS na 8883, com backup copiado para o `vps2`; o painel web (Fase 6) ainda não existe. O que foi decidido e onde ficaram os segredos está em [docs/deploy-backend.md](docs/deploy-backend.md) ("Decisões tomadas" e "Estado atual").
+Back-end (Fase 5): tarefas 1 a 12 prontas e testadas, inclusive de ponta a ponta com Mosquitto e TimescaleDB de verdade ([backend/README.md](backend/README.md)). Publicado em 28/11/2026 no VPS do smart-infra: `https://aquanow.smartsensordesign.com` (API) e broker MQTT TLS na 8883, com backup copiado para o `vps2`; o painel web (Fase 6) ainda não existe. Os tanques são dinâmicos (o administrador cadastra e arquiva; o painel desenha um anel por grupo só com os cadastrados): ver o README do back-end. O que foi decidido e onde ficaram os segredos está em [docs/deploy-backend.md](docs/deploy-backend.md) ("Decisões tomadas" e "Estado atual").
 
 ## Ordem de autoridade das fontes
 

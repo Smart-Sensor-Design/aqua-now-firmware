@@ -53,7 +53,7 @@ Prefixo `aquanow/nupelia/gw01/` (`gwNN` por gateway; o ACL só deixa o gateway t
 
 | Campo | Tipo | Obrigatório | Significado |
 |---|---|---|---|
-| `tanque` | inteiro 1 a 42 | sim | número do tanque |
+| `tanque` | inteiro 1 a 9999 | sim | número do tanque, o mesmo cadastrado no servidor: de um número não cadastrado (ou arquivado) a mensagem é ignorada e a estação aparece em `/saude` |
 | `seq` | inteiro 0 a 4 294 967 295 | sim | sequência da estação; com `tanque` e `ts` é a chave da leitura (duplicata é descartada) |
 | `ts` | epoch em segundos **ou** ISO-8601 **com fuso** | sim | instante da média de 60 s, em UTC. ISO sem fuso é recusada |
 | `temp` | número, °C | não | temperatura da água |
