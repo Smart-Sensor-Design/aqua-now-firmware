@@ -131,7 +131,9 @@ sudo ufw status                       # confira como o servidor está configurad
 sudo ufw allow 8883/tcp               # só a 8883; nunca a 1883, a 5432 ou a 8000
 ```
 
-Se o provedor do VPS tem um firewall próprio, abra a 8883 lá também.
+Atenção: o Docker publica a 8883 por conta própria, com regras do iptables que passam por cima do ufw, então o ufw não é
+o que decide se ela está aberta: confirme de fora com `nc -zv` (verificação final). Quem protege as outras portas é nunca
+publicá-las no compose, e o firewall do provedor do VPS, se houver, é onde a 8883 se abre ou se fecha de fato.
 
 ## Publicar uma atualização
 
@@ -147,14 +149,15 @@ No servidor (`~/ssd_docker`), o commit exato que você testou:
 git -C src/aquanow fetch origin main && git -C src/aquanow checkout <SHA>      # ou: git pull --recurse-submodules
 docker exec aquanow-backup /bin/sh /backup.sh                                  # antes, se o commit traz migrations/*.sql
 docker compose build aquanow-api aquanow-ingest
+docker compose run --rm aquanow-api python -m app.seed                         # migrations novas ANTES do código novo (idempotente)
 docker compose up -d --no-deps aquanow-api aquanow-ingest
-docker compose run --rm aquanow-api python -m app.seed                         # aplica migrations novas (idempotente)
 docker ps --filter name=aquanow --format '{{.Names}} {{.Status}}'              # os cinco com (healthy); o ingest leva ~90 s
 curl -fsS https://aquanow.smartsensordesign.com/api/health                     # {"ok":true}
 git add src/aquanow && git commit -m "aquanow: <assunto> (<SHA>)" && git push origin main
 ```
 
-Mudança de esquema: escreva um `backend/migrations/00N_*.sql` **idempotente**; o `seed` aplica todos em ordem, fora de
+O `seed` roda antes do `up -d` porque o código novo pode esperar uma tabela ou coluna que só a migration cria; com a ordem
+inversa, o serviço novo subiria contra o esquema velho. Mudança de esquema: escreva um `backend/migrations/00N_*.sql` **idempotente**; o `seed` aplica todos em ordem, fora de
 transação (uma visão contínua do TimescaleDB não nasce dentro de uma).
 
 **Reverter:** `git -C src/aquanow checkout <SHA-anterior>`, o mesmo `build` e `up -d --no-deps`. O banco não volta
@@ -178,7 +181,9 @@ sozinho: se a atualização trouxe uma migration, restaure o dump que o passo do
 8. Antes de o gateway real entrar, **opcional**: rode o simulador contra o broker (`--ca ca.crt`, `AQN_SIM_SENHA` do
    `gw01`) por uns minutos e confira `/api/tanques`. Isso grava leituras de mentira no banco de produção: depois,
    `DELETE FROM leitura` e `CALL refresh_continuous_aggregate('leitura_15min', NULL, NULL)` (e `leitura_1h`, `leitura_1d`),
-   enquanto ainda não há dados reais.
+   enquanto ainda não há dados reais. O simulador grava em `leitura`, `estacao`, `evento_alarme`, `estado_alarme` e
+   `status_gateway`: tire um backup antes e limpe as cinco depois (`TRUNCATE leitura, evento_alarme, estado_alarme,
+   status_gateway; DELETE FROM estacao;`); sem limpar `estacao` e `status_gateway`, aparecem 42 alarmes de "estação offline".
 
 ## Operação
 
@@ -190,6 +195,12 @@ sozinho: se a atualização trouxe uma migration, restaure o dump que o passo do
 - **Backup:** um dump por dia (`pg_dump -Fc`), retenção de 30 dias, gravado por inteiro antes de entrar na pasta e sem
   apagar nada se o dump falhar. O `healthcheck` do `aquanow-backup` avisa se não há dump com menos de 26 h. Para
   a cópia externa, aponte `AQN_BACKUP_HOOK` (no `src/aquanow/.env`) para um programa que recebe o caminho do dump.
+- **Banco fora do ar:** o `aquanow-ingest` NÃO confirma a mensagem ao broker e sai com código 1; o compose o reinicia e o
+  broker reentrega o que ficou sem confirmação (guarda até 600 000 mensagens por cliente, ~10 dias). O `healthcheck` dele
+  exige o banco e o broker: `unhealthy` por muito tempo é sinal de banco ou broker fora.
+- **Desfazer uma invalidação de dados:** `PATCH /api/anotacoes/<id>` com `{"invalida_dados": false}` (ou um `fim` menor)
+  devolve a qualidade original das leituras; uma sessão de calibração de pH sem resposta é encerrada pelo servidor em 2 h.
+  `GET /api/tanques` mostra em `invalidacao_ativa` o que está invalidando cada tanque.
 - **Trocar `AQN_JWT_SECRET`:** derruba todas as sessões (todo mundo entra de novo).
 
 ### Restaurar um backup

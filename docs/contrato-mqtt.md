@@ -24,6 +24,8 @@ O que o firmware do gateway precisa respeitar (verificado contra o broker de ver
   publica o testamento e o painel mostra o gateway offline na hora.
 - **QoS 1 e duplicatas.** O broker pode entregar uma mensagem mais de uma vez e o gateway pode reenviar o buffer: a
   leitura é identificada por (`ts`, `tanque`, `seq`) e a repetida é descartada sem erro.
+- **Se o servidor ficar fora do ar,** o broker guarda a telemetria para o ingest (`max_queued_messages 600000`, ~10 dias), e
+  o ingest só confirma o que gravou; o buffer da estação segue sendo a rede de segurança do trecho estação → broker.
 - **Um gateway por vez.** O ingest só trata o gateway configurado em `AQN_GATEWAY` (padrão `gw01`) e **ignora** o que vier
   de outro: um segundo gateway exige configuração no servidor.
 
@@ -71,7 +73,9 @@ Numeração da especificação inicial: bit 1 aquecedor habilitado; bit 2 falha 
 
 ### Qualidade atribuída pelo servidor
 
-0 válida; 1 suspeita (temperatura fora de 0 a 45 °C, pH fora de 3 a 11, potência fora de 0 a 100, salto de temperatura maior que 2 °C em relação à leitura de até 5 min antes, ou `ts` com mais de 10 min no futuro ou mais de 8 dias no passado); 2 inválida (período anotado como manutenção ou calibração de pH aberta no servidor); 3 recebida com atraso (`atrasado` verdadeiro). Precedência: 2, depois 1, depois 3, depois 0. A leitura atrasada é gravada, mas não atualiza o último contato da estação, não gera alarme e não vai ao vivo. A detecção de "estação offline" usa o relógio do **servidor**, nunca o `ts` da estação.
+0 válida; 1 suspeita (temperatura fora de 0 a 45 °C, pH fora de 3 a 11, potência fora de 0 a 100, valor não finito, salto de temperatura maior que 2 °C em relação à leitura de até 5 min antes, `ts` com mais de 10 min no futuro ou mais de 8 dias no passado, ou o bit 7 das flags ligado, horário não sincronizado); 2 inválida (período anotado como manutenção ou calibração de pH aberta no servidor); 3 recebida com atraso (`atrasado` verdadeiro). Precedência: 2, depois 1, depois 3, depois 0. A leitura atrasada é gravada, mas não atualiza o último contato da estação, não gera alarme e não vai ao vivo. A detecção de "estação offline" usa o relógio do **servidor**, nunca o `ts` da estação, e os alarmes com duração (desvio de ΔT, pH fora da faixa) não contam o tempo pela hora de uma leitura sem hora confiável (as regras instantâneas, como a sobretemperatura, valem com o relógio do servidor). A qualidade 2 é reversível: a que a leitura tinha antes fica em `qualidade_original` e volta se a anotação for encurtada ou desligada, ou se a sessão de calibração for encerrada.
+
+Quando o gateway volta depois de ficar offline, as estações têm 5 min, contados da volta, para reaparecer antes do alarme de "estação offline": o reenvio do buffer só traz leituras atrasadas, que não renovam o último contato.
 
 ## Eventos, status e comandos
 
@@ -88,6 +92,18 @@ Em volts, contra os nominais do experimento (o módulo PH4502C tem ganho própri
 ### Calibração do NTC (comando `temp_cal`)
 
 `T_corrigida = ganho · T_medida + offset_c`, do banho de 3 pontos. `POST /calibracoes/temperatura` envia dois comandos por tanque: `param` 0 com `valor` = `offset_c` × 1000 e `param` 1 com `valor` = `ganho` × 1 000 000 (inteiros). Os coeficientes valem de 0,95 a 1,05 (ganho) e ±2 °C (offset); os dois campos são obrigatórios.
+
+### Tempo real (`/ao-vivo`)
+
+O painel recebe a telemetria ao vivo pelo WebSocket, já validada pelo contrato: leituras do buffer (`atrasado`) **não vão**, e
+um valor não finito chega como ausente. O que chega é provisório (`provisoria`: sem `qualidade`); a qualidade definitiva
+só existe depois da gravação e vem de `/leituras`.
+
+### Calibração recusada pelo servidor
+
+Se a estação aplica um ajuste (código 0) que o servidor recusa pelos nominais, o pH gravado desde então pode estar errado
+até uma calibração aceita: o servidor abre o alarme `calibracao_recusada` (média) para o tanque, que fecha quando uma
+calibração for aceita. Um protocolo de duas fases (a estação só grava depois da aprovação do servidor) fica para as Fases 2 e 3.
 
 ### Números que não são medida
 
