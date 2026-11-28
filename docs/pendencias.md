@@ -55,8 +55,8 @@ Atualizado em 2026-11-27. Marcar como resolvido e registrar a resposta quando fe
 - [ ] O e-mail de alarme é enviado de forma síncrona, antes do commit, com timeout de 15 s por alarme: um SMTP travado segura a ingestão. Mover para um envio fora da transação se a conta SMTP for ligada.
 - [ ] Comandos ficam `enviado` para sempre se a estação nunca responde: falta expirar no servidor (depende do protocolo de comandos da Fase 3).
 - [ ] Força bruta no listener público 8883 (o broker só registra `not authorised`): avaliar fail2ban ou um limite de conexões por IP no VPS. A 8883 está aberta para a internet desde 28/11/2026.
-- [ ] Guardar o `ca.key` do broker offline (hoje em `~/AquaNow-segredos/` no Mac, fora do servidor) e apagar a cópia do Mac depois; o certificado do broker e a CA vencem em 25/11/2036.
+- [ ] Cópia offline da chave da CA do broker: hoje só existe `~/AquaNow-segredos/ca.key.enc` no Mac (criptografada, com a senha no Keychain; FileVault desligado, sem Time Machine). Copiar o `ca.key.enc` para uma mídia removível e guardar a senha num cofre; o certificado do broker e a CA vencem em 25/11/2036. Sem a chave, trocar a CA exige regravar o firmware dos gateways.
 - [ ] Backup externo: os dumps no `vps2` são completos e ficam 60 dias; conferir o tamanho de `~/aquanow-backups` conforme os dados crescem. O destino é outro servidor da mesma conta, não um serviço de nuvem independente.
-- [ ] Trocar a senha do administrador do AquaNow (gerada no `.env` do servidor) no primeiro uso do painel; ligar o SMTP (`AQN_SMTP_*`) se os alarmes por e-mail forem desejados.
+- [ ] Ligar o SMTP (`AQN_SMTP_*`, hoje vazio) se os alarmes por e-mail forem desejados. (A senha inicial do administrador já foi trocada em 28/11/2026.)
 - [ ] Mais de um gateway ou site: o ingest só trata o `AQN_GATEWAY` e a ACL só vale para `aquanow/nupelia/...`.
 
