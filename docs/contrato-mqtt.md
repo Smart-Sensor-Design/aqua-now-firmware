@@ -8,8 +8,10 @@ O que o firmware do gateway precisa respeitar (verificado contra o broker de ver
 
 - **Endereço e TLS.** `aquanow.smartsensordesign.com`, porta **8883**, TLS 1.2 ou 1.3 (1.1 e mais antigos são recusados).
   O gateway confia numa **CA privada**, não nas CAs públicas: o `ca.crt` gerado por `backend/deploy/scripts/gerar_certs_mqtt.sh`
-  vai embutido no firmware, e o certificado do broker tem o domínio no SAN (a validade é de 10 anos). Conexão sem TLS na 8883
-  é recusada.
+  vai embutido no firmware, e o certificado do broker tem o domínio no SAN (a validade é de 10 anos). A CA do broker
+  publicado em 28/11/2026 está em `docs/referencias/aquanow-mqtt-ca.crt` (só o certificado, que é público; vence em
+  25/11/2036): copie esse arquivo para o firmware. A chave da CA e a senha do `gw01` **não** vão ao repositório: a senha
+  entra na provisão de cada gateway (NVS), nunca no código. Conexão sem TLS na 8883 é recusada.
 - **Usuário e senha.** O nome de usuário **é o id do gateway** (`gw01`) e tem senha própria. Anônimo, senha errada ou usuário
   inexistente são recusados no CONNACK.
 - **Permissões** (`backend/deploy/mosquitto/acl`, `pattern` com o nome do usuário): o gateway publica só em

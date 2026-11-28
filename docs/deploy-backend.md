@@ -98,7 +98,10 @@ Copie `mosquitto/certs/ca.crt` para o firmware do gateway (é a CA que ele confi
 guardando-o offline: ele só serve para emitir outro certificado de broker. O certificado vale 10 anos (anote a data:
 o do AquaNow vence em 25/11/2036). Na publicação de 28/11/2026 o `ca.key`, o `ca.crt` e a senha do `gw01` foram para
 `~/AquaNow-segredos/` **no Mac** (pasta 700, arquivos 600; checksums conferidos antes de apagar o `ca.key` e a senha do
-servidor). Guarde uma cópia offline do `ca.key` e apague a do Mac.
+servidor). Na mesma noite o `ca.key` do Mac foi criptografado (`ca.key.enc`, AES-256; a senha está no Keychain do
+macOS, item "AquaNow CA key (ca.key.enc)") e o arquivo em texto puro foi removido, porque o disco do Mac não tem FileVault
+e não havia mídia removível. Isso **não** substitui uma cópia offline: copie o `ca.key.enc` para um pendrive e guarde a
+senha do Keychain num cofre de senhas.
 Nenhuma senha vai em argumento de linha de comando: os scripts leem de variável de ambiente ou perguntam no terminal.
 
 ### 4. DNS e certificado HTTPS (nesta ordem)
@@ -251,9 +254,10 @@ cresce com o tempo e cada dump é completo: confira o tamanho de `~/aquanow-back
 - **Prazos:** certificado HTTPS vence em 26/02/2027 (renovação automática); CA e certificado do broker, em 25/11/2036.
 - **Banco:** só o `seed` (42 tanques, 1 experimento, 1 administrador). Uma rodada do simulador pelo TLS e pela ACL reais
   gravou 210 leituras (42 tanques × 5), todas válidas e sem alarme; foi limpa com os comandos do item 8 da verificação.
-- **Segredos:** `src/aquanow/.env` no servidor (modo 600; a senha do administrador é `AQN_ADMIN_PASSWORD`: leia com
-  `grep AQN_ADMIN_PASSWORD ~/ssd_docker/src/aquanow/.env` e troque-a no primeiro uso, porque o `seed` só cria o
-  administrador uma vez); `~/AquaNow-segredos/` no Mac (`ca.key`, `ca.crt`, `gw01-senha.txt`).
+- **Segredos:** `src/aquanow/.env` no servidor (modo 600). A senha inicial do administrador foi trocada pela API em
+  28/11/2026 e a nova existe só em `~/AquaNow-segredos/admin-senha.txt` no Mac; `AQN_ADMIN_PASSWORD` ficou vazia no `.env`
+  (o `seed` só pede senha se o administrador não existir). `~/AquaNow-segredos/` também guarda `ca.key.enc`, `ca.crt` e
+  `gw01-senha.txt`. O `ca.crt` público está em `docs/referencias/aquanow-mqtt-ca.crt`, para o firmware do gateway.
 - **Falta:** o gateway real (usuário `gw01`, o `ca.crt` e a senha vão no firmware), o painel web (Fase 6) e o SMTP
   (`AQN_SMTP_*` vazios: os alarmes por e-mail estão desligados).
 
