@@ -2,6 +2,31 @@
 
 O gateway publica por MQTT sobre TLS (porta 8883, usuário por gateway, QoS 1) no broker do servidor. Este documento é o contrato que o gateway (Fase 3) implementa e que o back-end (`backend/app/contrato.py`, `backend/app/ingest.py`) valida. Implementação de referência da validação: `parse_telemetria`.
 
+## Conexão e permissões
+
+O que o firmware do gateway precisa respeitar (verificado contra o broker de verdade nos testes do back-end):
+
+- **Endereço e TLS.** `aquanow.smartsensordesign.com`, porta **8883**, TLS 1.2 ou 1.3 (1.1 e mais antigos são recusados).
+  O gateway confia numa **CA privada**, não nas CAs públicas: o `ca.crt` gerado por `backend/deploy/scripts/gerar_certs_mqtt.sh`
+  vai embutido no firmware, e o certificado do broker tem o domínio no SAN (a validade é de 10 anos). Conexão sem TLS na 8883
+  é recusada.
+- **Usuário e senha.** O nome de usuário **é o id do gateway** (`gw01`) e tem senha própria. Anônimo, senha errada ou usuário
+  inexistente são recusados no CONNACK.
+- **Permissões** (`backend/deploy/mosquitto/acl`, `pattern` com o nome do usuário): o gateway publica só em
+  `aquanow/nupelia/<usuário>/telemetria`, `/eventos`, `/status` e `/cmd/resultado`, e assina só `aquanow/nupelia/<usuário>/cmd`.
+  Nada de curingas, do prefixo de outro gateway, nem do próprio `telemetria`.
+- **Armadilha do MQTT 3.1.1: o broker não avisa.** Uma publicação proibida é **descartada em silêncio** (o PUBACK volta
+  normal) e uma assinatura proibida volta como **sucesso no SUBACK** e simplesmente nunca entrega nada. Um id de gateway
+  errado, ou um tópico com erro de grafia, parece silêncio. O sinal está no servidor: `docker logs aquanow-mosquitto`
+  (`not authorised` quando a credencial falha).
+- **Testamento (LWT).** Ao conectar, registre o testamento em `<prefixo>/status` com `{"online": false}`, QoS 1, **retido**; ao
+  ficar online publique o estado verdadeiro no mesmo tópico, também retido. Quando a conexão cai sem DISCONNECT, o broker
+  publica o testamento e o painel mostra o gateway offline na hora.
+- **QoS 1 e duplicatas.** O broker pode entregar uma mensagem mais de uma vez e o gateway pode reenviar o buffer: a
+  leitura é identificada por (`ts`, `tanque`, `seq`) e a repetida é descartada sem erro.
+- **Um gateway por vez.** O ingest só trata o gateway configurado em `AQN_GATEWAY` (padrão `gw01`) e **ignora** o que vier
+  de outro: um segundo gateway exige configuração no servidor.
+
 ## Tópicos
 
 Prefixo `aquanow/nupelia/gw01/` (`gwNN` por gateway; o ACL só deixa o gateway tocar no próprio prefixo).

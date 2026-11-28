@@ -4,6 +4,8 @@ Sistema que mede temperatura e pH em 42 caixas d'água do Nupélia/UEM e control
 
 Estado (2026-11-27): Fase 1 (firmware da estação) em andamento. O núcleo de medição e controle está em `firmware/components/aquanow_core`, testado no PC (`firmware/tests/host/run.sh`); a camada ESP-IDF em `firmware/station` compila, mas falta a verificação em bancada. Progresso por tarefa em [docs/superpowers/plans/](docs/superpowers/plans/). O esboço antigo está no zip descrito em [docs/esboco.md](docs/esboco.md) e não foi copiado.
 
+Back-end (Fase 5): tarefas 1 a 12 prontas e testadas, inclusive de ponta a ponta com Mosquitto e TimescaleDB de verdade ([backend/README.md](backend/README.md)). A publicação no VPS (tarefa 13) espera as decisões listadas em [docs/deploy-backend.md](docs/deploy-backend.md): subdomínio e DNS, repositório, firewall da 8883 e destino do backup externo.
+
 ## Ordem de autoridade das fontes
 
 1. **[docs/hardware.md](docs/hardware.md)**: esquemático ([docs/referencias/esquematico-esp32s3.pdf](docs/referencias/esquematico-esp32s3.pdf)) e decisões de hardware do responsável. Vence tudo.
@@ -33,6 +35,10 @@ Perguntas abertas de hardware, de contrato e de escopo estão em [docs/pendencia
 | [docs/arquitetura.md](docs/arquitetura.md) | Camadas, ESP-NOW, protocolo, MQTT, back-end, app, alarmes (base da especificação inicial) |
 | [docs/esboco.md](docs/esboco.md) | O que o esboço do zip tem, o que reaproveitar e o que conflita |
 | [docs/pendencias.md](docs/pendencias.md) | Perguntas e decisões em aberto |
+| [docs/contrato-mqtt.md](docs/contrato-mqtt.md) | Contrato MQTT v1: tópicos, telemetria, qualidade, calibração em volts, valores que não são medida |
+| [backend/README.md](backend/README.md) | Back-end: como rodar e testar, variáveis `AQN_*`, marcadores `timescale` e `e2e`, API e perfis |
+| [docs/deploy-backend.md](docs/deploy-backend.md) | Runbook do VPS: submódulo, `.env`, DNS, certbot, firewall, compose, nginx, publicação, verificação e restauração do backup |
+| [backend/docs/openapi.json](backend/docs/openapi.json) | Contrato da API REST para o painel web (gerado por `backend/tools/gerar_openapi.py`) |
 | [docs/superpowers/plans/2026-11-27-roadmap.md](docs/superpowers/plans/2026-11-27-roadmap.md) | Roadmap de todas as fases, com caixas para marcar o progresso |
 | [docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md](docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md) | Plano detalhado da Fase 1 (firmware da estação), passo a passo com testes |
 | [docs/superpowers/plans/2026-11-27-backend.md](docs/superpowers/plans/2026-11-27-backend.md) | Plano detalhado da Fase 5 (back-end e deploy no VPS), passo a passo com testes |
