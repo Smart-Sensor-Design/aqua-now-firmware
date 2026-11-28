@@ -115,7 +115,7 @@ smart-infra (ou use os dois arquivos juntos com `-f`). Opcional, no padrão de l
 `aquanow-api: { condition: service_started }` ao `depends_on` do serviço `nginx`.
 
 ```bash
-mkdir -p logs/aquanow && sudo chown 1001 logs/aquanow          # o usuário da imagem é o 1001
+mkdir -p logs/aquanow src/aquanow/backend/deploy/mosquitto/data   # o dono é o ssdadmin (1001), o usuário da imagem e do broker
 docker compose build aquanow-api aquanow-ingest
 docker compose up -d --no-deps aquanow-db aquanow-mosquitto aquanow-api aquanow-ingest aquanow-backup
 docker compose run --rm aquanow-api python -m app.seed          # 42 tanques, experimento e administrador (idempotente)
