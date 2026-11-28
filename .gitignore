@@ -18,3 +18,5 @@ backend/deploy/mosquitto/passwd
 backend/deploy/mosquitto/certs/
 # dados persistidos do broker (mensagens guardadas), criados no servidor
 backend/deploy/mosquitto/data/
+# destino do backup externo (usuario@host do outro servidor): fica só no servidor
+.env.backup-externo
