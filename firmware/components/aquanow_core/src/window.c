@@ -35,6 +35,9 @@ bool aqn_window_level(aqn_window_t *w, uint32_t now_ms, bool allowed)
         return false;   /* janela inválida: aquecedor desligado, e sem divisão por zero */
     }
     if (!w->started) {
+        if (w->next_on_ms == 0) {
+            return false;   /* ainda não há tempo ligado para executar: não queima uma janela de 10 s à toa */
+        }
         w->started = true;
         w->t0_ms = now_ms;
         w->on_ms = w->next_on_ms;

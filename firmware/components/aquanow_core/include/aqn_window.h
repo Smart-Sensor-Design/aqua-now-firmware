@@ -28,8 +28,10 @@ void aqn_window_init(aqn_window_t *w, uint32_t window_ms);
 /* Vale a partir da PRÓXIMA janela (a janela em curso não muda no meio). */
 void aqn_window_set_on(aqn_window_t *w, uint32_t on_ms);
 
-/* A primeira chamada inicia a janela. Devolve o nível do SSR/MOSFET: verdadeiro
- * enquanto now - t0 < on_ms. allowed == false devolve falso na mesma chamada
+/* Devolve o nível do SSR/MOSFET: verdadeiro enquanto now - t0 < on_ms. A janela só começa
+ * na primeira chamada DEPOIS de haver um tempo ligado maior que zero (set_on): o primeiro duty
+ * vale na hora, em vez de esperar o fim de uma janela vazia; antes disso devolve falso.
+ * allowed == false devolve falso na mesma chamada
  * (intertravamentos nunca esperam o fim da janela). */
 bool aqn_window_level(aqn_window_t *w, uint32_t now_ms, bool allowed);
 

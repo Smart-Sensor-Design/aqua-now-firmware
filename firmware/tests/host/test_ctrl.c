@@ -180,7 +180,7 @@ int main(void) {
     {
         const sim_t s = simulate(&cfg, 0, 40000, normal);
         CHECK(!s.on_while_invalid);
-        CHECK(s.first_on_rel >= 10000 && s.first_on_rel < 12000);   /* só na 2ª janela */
+        CHECK(s.first_on_rel == 700);   /* liga no MESMO passo da primeira leitura válida (o 1º evento é em 700 ms), sem esperar uma janela de 10 s */
         CHECK(s.on_ms >= 29000);
         CHECK_NEAR(s.last.setpoint_c, 30.0f, 1e-4f);
         CHECK(s.last.duty >= 0.99f);
@@ -251,11 +251,11 @@ int main(void) {
     }
 
     /* tempo mínimo ligado: água a 29,88 °C dá duty ~0,06 (600 ms de 10 s); abaixo de
-     * 1 s sobe para o mínimo de 1 s por janela: 3 janelas completas = 3000 ms */
+     * 1 s sobe para o mínimo de 1 s por janela: 4 janelas em 40 s (a primeira já vale) = 4000 ms */
     {
         const scenario_t tiny = { 29.88, UINT32_MAX, UINT32_MAX };
         const sim_t s = simulate(&cfg, 0, 40000, tiny);
-        CHECK(s.on_ms >= 2900 && s.on_ms <= 3100);
+        CHECK(s.on_ms >= 3900 && s.on_ms <= 4100);
     }
 
     /* volta do contador de ms: o mesmo cenário, com a volta no meio, dá exatamente o

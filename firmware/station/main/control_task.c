@@ -12,6 +12,12 @@
 #include "heater_hw.h"
 #include "sensors_hw.h"
 
+/* Cores ANSI do log das medições (o idf.py monitor as mostra; um terminal sem cor mostra os códigos). */
+#define LOG_NTC  "\033[1;36m"   /* ciano */
+#define LOG_PH   "\033[1;35m"   /* magenta */
+#define LOG_ERRO "\033[1;31m"   /* vermelho */
+#define LOG_FIM  "\033[0m"
+
 static const char *TAG = "control";
 
 #define PUBLISH_EVERY_MS 100u
@@ -76,6 +82,20 @@ static void control_loop(void *arg)
         }
 
         const aqn_ctrl_out_t out = aqn_ctrl_step(&ctrl, &in, now);
+
+        /* O que cada sensor leu, em contagens do ADC, a CADA medição (para a bancada): média, menor e maior contagem da fase,
+         * amostras usadas/pedidas e quantas bateram no trilho do ADC (0 ou 4095 = fio solto ou em curto). Cores ANSI para
+         * separar os sensores no monitor: ciano = NTC, magenta = pH, vermelho = leitura inválida. */
+        if (in.ev.ev == AQN_MEAS_EV_TEMP) {
+            ESP_LOGI(TAG, LOG_NTC "NTC  bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s" LOG_FIM,
+                     (double)in.ev.mean_counts, (double)in.ev.min_counts, (double)in.ev.max_counts, in.ev.used, in.ev.requested,
+                     in.ev.rail_samples, in.ev.valid ? "valida" : LOG_ERRO "INVALIDA" LOG_NTC);
+        } else if (in.ev.ev == AQN_MEAS_EV_PH) {
+            ESP_LOGI(TAG, LOG_PH "pH   bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s | tensao=%s%.3f V pH=%.2f" LOG_FIM,
+                     (double)in.ev.mean_counts, (double)in.ev.min_counts, (double)in.ev.max_counts, in.ev.used, in.ev.requested,
+                     in.ev.rail_samples, in.ev.valid ? "valida" : LOG_ERRO "INVALIDA" LOG_PH, in.ph_volts_ok ? "" : "(sem conversao) ",
+                     in.ph_volts_ok ? (double)in.ph_volts : 0.0, (double)out.ph);
+        }
 
         bool changed = out.event;
         if (out.heater != heater_on) {

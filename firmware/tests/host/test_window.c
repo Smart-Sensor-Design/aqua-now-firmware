@@ -59,6 +59,21 @@ int main(void) {
     CHECK(aqn_window_level(&w, t1 + 14999u, true));
     CHECK(!aqn_window_level(&w, t1 + 15000u, true));
 
+    /* a janela só começa quando há um tempo ligado para executar: o primeiro duty vale já, sem queimar uma janela de 10 s */
+    aqn_window_init(&w, 10000);
+    CHECK(!aqn_window_level(&w, 0, true));                 /* ainda não há duty */
+    aqn_window_set_on(&w, 0);
+    CHECK(!aqn_window_level(&w, 1, true));                 /* duty zero não arma a janela */
+    aqn_window_set_on(&w, 10000);
+    CHECK(aqn_window_level(&w, 900, true));                /* acende na hora, não aos 10 s */
+    CHECK(aqn_window_level(&w, 10899, true));
+    CHECK(!aqn_window_level(&w, 10900, false));            /* e os intertravamentos continuam valendo no mesmo passo */
+    aqn_window_init(&w, 10000);
+    aqn_window_set_on(&w, 4000);
+    CHECK(!aqn_window_level(&w, 100, false));              /* não permitido na partida: não liga, e a janela já começou */
+    CHECK(aqn_window_level(&w, 3999, true));
+    CHECK(!aqn_window_level(&w, 4100, true));
+
     /* janela de tamanho zero (configuração errada): nunca liga e nunca divide por zero */
     aqn_window_init(&w, 0);
     aqn_window_set_on(&w, 3000);
