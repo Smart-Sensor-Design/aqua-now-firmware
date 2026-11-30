@@ -22,6 +22,7 @@ aqn_meas_cfg_t aqn_meas_cfg_default(void)
         .ph_settle_ms = 200,
         .temp_settle_ms = 100,
         .idle_ms = 1000,
+        .temp_only = false,
     };
     return c;
 }
@@ -93,14 +94,29 @@ aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms)
 {
     if (!m->started) {
         m->started = true;
-        m->state = AQN_MEAS_ST_PH_SETTLE;
-        m->power_off_at = now_ms;   /* o NTC já estava desligado (init ou abort) */
+        if (m->cfg.temp_only) {                      /* bancada: o NTC liga uma vez e fica */
+            m->hw.temp_power(true, m->hw.ctx);
+            m->power_on_at = now_ms;
+            m->state = AQN_MEAS_ST_TEMP_SETTLE;
+        } else {
+            m->state = AQN_MEAS_ST_PH_SETTLE;
+            m->power_off_at = now_ms;   /* o NTC já estava desligado (init ou abort) */
+        }
     }
 
     switch (m->state) {
     case AQN_MEAS_ST_IDLE:
         if ((uint32_t)(now_ms - m->phase_at) >= m->cfg.idle_ms) {
-            m->state = AQN_MEAS_ST_PH_SETTLE;
+            if (m->cfg.temp_only) {                  /* já energizado e assentado: amostra direto */
+                m->state = AQN_MEAS_ST_TEMP_SAMPLING;
+                m->n_taken = 0;
+                m->n_valid = 0;
+                m->n_rail = 0;
+                m->min_c = NAN;
+                m->max_c = NAN;
+            } else {
+                m->state = AQN_MEAS_ST_PH_SETTLE;
+            }
         }
         break;
 
@@ -138,8 +154,10 @@ aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms)
 
     case AQN_MEAS_ST_TEMP_SAMPLING:
         if (take_sample(m, now_ms, m->cfg.temp_samples, m->hw.read_temp_raw)) {
-            m->hw.temp_power(false, m->hw.ctx);  /* desenergiza ANTES de devolver o evento */
-            m->power_off_at = now_ms;
+            if (!m->cfg.temp_only) {
+                m->hw.temp_power(false, m->hw.ctx);  /* desenergiza ANTES de devolver o evento */
+                m->power_off_at = now_ms;
+            }
             const aqn_meas_out_t o = close_phase(m, AQN_MEAS_EV_TEMP, m->cfg.temp_samples);
             m->state = AQN_MEAS_ST_IDLE;
             m->phase_at = now_ms;

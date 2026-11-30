@@ -20,6 +20,8 @@ static const char *TAG = "sensors_hw";
 static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali_ph;
 static bool s_cali_ph_ok;
+static adc_cali_handle_t s_cali_temp;
+static bool s_cali_temp_ok;
 
 static void cb_temp_power(bool on, void *ctx)
 {
@@ -108,22 +110,43 @@ esp_err_t sensors_hw_init(void)
     if (!s_cali_ph_ok) {
         ESP_LOGW(TAG, "sem calibração de fábrica do ADC: o pH ficará inválido (flag 3)");
     }
+    const adc_cali_curve_fitting_config_t cali_temp_cfg = {
+        .unit_id = AQN_ADC_UNIT,
+        .chan = (adc_channel_t)AQN_ADC1_CH_TEMP,
+        .atten = AQN_ADC_ATTEN,
+        .bitwidth = AQN_ADC_WIDTH,
+    };
+    s_cali_temp_ok = (adc_cali_create_scheme_curve_fitting(&cali_temp_cfg, &s_cali_temp) == ESP_OK);
+    if (!s_cali_temp_ok) {
+        ESP_LOGW(TAG, "sem calibração de fábrica do ADC no canal do NTC: o log não mostrará a tensão");
+    }
     return ESP_OK;
 }
 
-bool sensors_hw_ph_volts(float counts, float *volts)
+/* Contagem média (fracionária) em volts pela calibração de fábrica do ADC, interpolando entre as contagens inteiras. */
+static bool contagem_em_volts(adc_cali_handle_t cali, bool ok, float counts, float *volts)
 {
-    if (!s_cali_ph_ok || isnan(counts) || counts < 0.0f || counts > (float)AQN_ADC_MAXRAW) {
+    if (!ok || isnan(counts) || counts < 0.0f || counts > (float)AQN_ADC_MAXRAW) {
         return false;
     }
     const int lo = (int)floorf(counts);
     const int hi = lo < AQN_ADC_MAXRAW ? lo + 1 : lo;
     int mv_lo = 0, mv_hi = 0;
-    if (adc_cali_raw_to_voltage(s_cali_ph, lo, &mv_lo) != ESP_OK ||
-        adc_cali_raw_to_voltage(s_cali_ph, hi, &mv_hi) != ESP_OK) {
+    if (adc_cali_raw_to_voltage(cali, lo, &mv_lo) != ESP_OK ||
+        adc_cali_raw_to_voltage(cali, hi, &mv_hi) != ESP_OK) {
         return false;
     }
     const float frac = counts - (float)lo;
     *volts = ((float)mv_lo + frac * (float)(mv_hi - mv_lo)) / 1000.0f;
     return true;
+}
+
+bool sensors_hw_ph_volts(float counts, float *volts)
+{
+    return contagem_em_volts(s_cali_ph, s_cali_ph_ok, counts, volts);
+}
+
+bool sensors_hw_temp_volts(float counts, float *volts)
+{
+    return contagem_em_volts(s_cali_temp, s_cali_temp_ok, counts, volts);
 }

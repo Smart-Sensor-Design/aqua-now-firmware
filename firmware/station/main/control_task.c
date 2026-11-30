@@ -54,7 +54,13 @@ static void control_loop(void *arg)
     (void)arg;
 
     aqn_meas_t meas;
-    const aqn_meas_cfg_t mcfg = aqn_meas_cfg_default();
+    aqn_meas_cfg_t mcfg = aqn_meas_cfg_default();
+#if CONFIG_AQN_BENCH_NTC_CONTINUO
+    mcfg.temp_only = true;
+    mcfg.idle_ms = CONFIG_AQN_BENCH_NTC_PERIODO_MS;
+    ESP_LOGW(TAG, "BANCADA: NTC sempre energizado (GPIO19 fixo), pH desligado, leitura a cada %d ms. Nunca em campo.",
+             CONFIG_AQN_BENCH_NTC_PERIODO_MS);
+#endif
     aqn_meas_init(&meas, &mcfg, sensors_hw_meas());   /* NTC desenergizado antes de tudo */
 
     aqn_ctrl_t ctrl;
@@ -87,9 +93,12 @@ static void control_loop(void *arg)
          * amostras usadas/pedidas e quantas bateram no trilho do ADC (0 ou 4095 = fio solto ou em curto). Cores ANSI para
          * separar os sensores no monitor: ciano = NTC, magenta = pH, vermelho = leitura inválida. */
         if (in.ev.ev == AQN_MEAS_EV_TEMP) {
-            ESP_LOGI(TAG, LOG_NTC "NTC  bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s" LOG_FIM,
+            float v_ntc = NAN;
+            const bool v_ok = sensors_hw_temp_volts(in.ev.mean_counts, &v_ntc);
+            ESP_LOGI(TAG, LOG_NTC "NTC  bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s | tensao=%s%.3f V" LOG_FIM,
                      (double)in.ev.mean_counts, (double)in.ev.min_counts, (double)in.ev.max_counts, in.ev.used, in.ev.requested,
-                     in.ev.rail_samples, in.ev.valid ? "valida" : LOG_ERRO "INVALIDA" LOG_NTC);
+                     in.ev.rail_samples, in.ev.valid ? "valida" : LOG_ERRO "INVALIDA" LOG_NTC, v_ok ? "" : "(sem conversao) ",
+                     v_ok ? (double)v_ntc : 0.0);
         } else if (in.ev.ev == AQN_MEAS_EV_PH) {
             ESP_LOGI(TAG, LOG_PH "pH   bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s | tensao=%s%.3f V pH=%.2f" LOG_FIM,
                      (double)in.ev.mean_counts, (double)in.ev.min_counts, (double)in.ev.max_counts, in.ev.used, in.ev.requested,

@@ -38,6 +38,9 @@ typedef struct {
     uint32_t ph_settle_ms;    /* 200, provisório: medir na bancada (Task 11) */
     uint32_t temp_settle_ms;  /* 100, provisório: medir na bancada (Task 11) */
     uint32_t idle_ms;         /* 1000 */
+    /* SÓ BANCADA: NTC sempre energizado e só a medição de temperatura, uma a cada idle_ms, sem fase de pH. Quebra de
+     * propósito a regra "pH e temperatura nunca ligados juntos" (a água aterra os dois): nunca em campo. Padrão false. */
+    bool temp_only;
 } aqn_meas_cfg_t;
 
 typedef enum { AQN_MEAS_EV_NONE, AQN_MEAS_EV_PH, AQN_MEAS_EV_TEMP } aqn_meas_ev_t;

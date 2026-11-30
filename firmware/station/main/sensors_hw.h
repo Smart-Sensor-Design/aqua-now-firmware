@@ -23,6 +23,9 @@ const aqn_meas_hw_t *sensors_hw_meas(void);
  * falha de pH (flag 3). */
 bool sensors_hw_ph_volts(float counts, float *volts);
 
+/* Mesma conversão para o canal do NTC (GPIO8): tensão no pino, só para o log da bancada. */
+bool sensors_hw_temp_volts(float counts, float *volts);
+
 #ifdef __cplusplus
 }
 #endif

@@ -21,4 +21,19 @@ menu "AquaNow estação"
         range 0 500
         default 350
 
+    config AQN_BENCH_NTC_CONTINUO
+        bool "Bancada: NTC sempre energizado e pH desligado (análise do NTC)"
+        depends on AQN_BENCH_MODE
+        default n
+        help
+            O GPIO19 fica ligado direto (sem pulsos), a fase de pH não roda e cada leitura do NTC
+            sai numa linha do log. Quebra de propósito a regra "pH e temperatura nunca ligados juntos":
+            só para analisar o circuito do NTC na bancada, NUNCA em campo.
+
+    config AQN_BENCH_NTC_PERIODO_MS
+        int "Pausa entre leituras do NTC no modo contínuo (ms)"
+        depends on AQN_BENCH_NTC_CONTINUO
+        range 50 5000
+        default 200
+
 endmenu

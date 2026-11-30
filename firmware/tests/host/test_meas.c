@@ -136,6 +136,7 @@ int main(void) {
     const aqn_meas_cfg_t d = aqn_meas_cfg_default();
     CHECK(d.ph_samples == 32 && d.temp_samples == 20 && d.sample_gap_ms == 5);
     CHECK(d.ph_settle_ms == 200 && d.temp_settle_ms == 100 && d.idle_ms == 1000);
+    CHECK(!d.temp_only);                  /* o modo contínuo de bancada nunca vem ligado */
 
     /* test_init_powers_off_first */
     {
@@ -168,6 +169,27 @@ int main(void) {
         CHECK(r.ph_outs >= 5 && r.temp_outs >= 5);
         CHECK(!r.power_on_at_temp_event);     /* temp_power(false) vem antes do evento TEMP */
         CHECK(r.have_gap && r.min_ph_out_gap >= 1000);   /* a pausa (idle_ms) entre ciclos existe */
+    }
+
+    /* modo de bancada "NTC contínuo": NTC sempre energizado, sem fase de pH, uma leitura a cada idle_ms */
+    {
+        fake_t f; fake_reset(&f, 0);
+        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); c.temp_only = true; c.idle_ms = 200;
+        aqn_meas_hw_t hw = hw_of(&f);
+        aqn_meas_init(&m, &c, &hw);
+        CHECK(f.first_power_level == false);            /* mesmo assim começa desenergizado */
+        run_t r; memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 5000, &r);
+        CHECK(f.ph_reads == 0 && r.ph_outs == 0);       /* nenhuma leitura de pH */
+        CHECK(f.temp_reads_power_off == 0);
+        CHECK(r.power_on_at_temp_event && f.power);     /* o NTC continua energizado depois de cada leitura */
+        CHECK(f.min_temp_elapsed >= 100);               /* assentamento depois de ligar */
+        CHECK(r.temp_outs >= 15 && r.temp_outs <= 17);  /* 5 s / (200 ms de pausa + 20 amostras de 5 ms) ≈ 16 */
+        CHECK(r.first_temp.valid && r.first_temp.used == 20);
+        aqn_meas_abort(&m);
+        CHECK(!f.power);                                /* abortar desenergiza também neste modo */
+        run_steps(&m, &f, 5000, 1000, &r);
+        CHECK(f.power && f.ph_reads == 0);              /* e o próximo ciclo volta a energizar, ainda sem pH */
     }
 
     /* test_rails_and_spread: uma leitura com amostras no trilho do ADC (NTC aberto,
