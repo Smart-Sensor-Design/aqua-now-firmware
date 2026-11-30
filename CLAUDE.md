@@ -15,7 +15,7 @@ Back-end (Fase 5): tarefas 1 a 12 prontas e testadas, inclusive de ponta a ponta
 
 ## Regras que não mudam
 
-- **Pinos fixos** (ESP32-S3, do esquemático): pH = GPIO2 (analógico), temperatura = GPIO8 (analógico) com alimentação do sensor em GPIO19 (3,3 V), aquecedor = GPIO7 (AO3400), RS485/OD = GPIO9 (DIR), 10 (TX), 11 (RX), console UART0 = GPIO43/44, BOOT = GPIO0. Tabela completa em [docs/hardware.md](docs/hardware.md).
+- **Pinos fixos** (ESP32-S3, do esquemático): pH = GPIO2 (analógico), temperatura = GPIO8 (analógico, "ESP T+") e referência Vcc/2 em GPIO3 ("ESP T−", desde 30/11/2026) com alimentação do sensor em GPIO19 (3,3 V), aquecedor = GPIO7 (AO3400), RS485/OD = GPIO9 (DIR), 10 (TX), 11 (RX), console UART0 = GPIO43/44, BOOT = GPIO0. Tabela completa em [docs/hardware.md](docs/hardware.md).
 - **pH e temperatura nunca ficam ligados ao mesmo tempo** (a água aterra os dois e distorce o pH). O pH lê até 32 amostras e desliga; depois liga a temperatura, e assim alternando. O firmware precisa de uma máquina de estados exclusiva de medição.
 - **OD (oxigênio dissolvido) não é para implementar agora.** Só manter o RS485 reservado.
 - Não presumir hardware que não está no esquemático: corrente do aquecedor (TC), boia, medição de tensão da bateria, SHT40 e detecção de falta de rede estavam na especificação inicial, mas não aparecem na folha atual. Tratar como pendente, não como requisito.
