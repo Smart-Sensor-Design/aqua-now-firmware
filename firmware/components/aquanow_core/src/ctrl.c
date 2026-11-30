@@ -23,7 +23,7 @@ void aqn_ctrl_init(aqn_ctrl_t *c, const aqn_cfg_t *cfg)
 aqn_ctrl_out_t aqn_ctrl_step(aqn_ctrl_t *c, const aqn_ctrl_in_t *in, uint32_t now_ms)
 {
     if (in->ev.ev == AQN_MEAS_EV_TEMP) {
-        const float t = in->ev.valid ? aqn_ntc_raw_to_celsius(in->ev.mean_counts, &c->cfg.ntc) : NAN;
+        const float t = (in->ev.valid && in->temp_volts_ok) ? aqn_ntc_volts_to_celsius(in->temp_volts, &c->cfg.ntc) : NAN;
         if (isnan(t)) {
             c->temp_last_ok = false;   /* NTC aberto, em curto, mau contato ou ADC falhou: inválida já */
         } else {

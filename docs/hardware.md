@@ -7,7 +7,7 @@ Fonte: esquemático `docs/referencias/esquematico-esp32s3.pdf` (KiCad 10, folha 
 | Sinal | GPIO | Função |
 |---|---|---|
 | PO pH | 2 | Leitura analógica (ADC1_CH1) do módulo PH4502C |
-| ESP T | 8 | Leitura analógica (ADC1_CH7) do NTC 10k na ponte Wheatstone |
+| ESP T+ | 8 | Leitura analógica (ADC1_CH7) do NTC 10k: divisor R11 10 kΩ (do GPIO19) + NTC ao GND (folha 6 modificada em 30/11/2026) |
 | ESP V | 19 | Saída 3,3 V que alimenta o sensor de temperatura (é o pino USB D− do S3) |
 | AQC | 7 | Saída 3,3 V para o gate do AO3400, que liga/desliga o aquecedor |
 | RS485 DIR / TX / RX | 9 / 10 / 11 | Reservado para o sensor de OD (mesmo MAX da placa dos Hidrômetros). Não implementar ainda |
@@ -22,7 +22,7 @@ Fonte: esquemático `docs/referencias/esquematico-esp32s3.pdf` (KiCad 10, folha 
 ## Sensores e atuador
 
 - **pH:** módulo PH4502C, saída analógica em GPIO2. Sem isolação galvânica.
-- **Temperatura:** NTC 10k 3950 (Beta), o mesmo sensor do projeto Fish Finder. Calibração por ponte Wheatstone. Alimentado por GPIO19 e lido em GPIO8.
+- **Temperatura:** NTC 10k 3950 (Beta), o mesmo sensor do projeto Fish Finder. Alimentado por GPIO19 e lido em GPIO8. Desde a modificação de 30/11/2026 o GPIO8 lê o divisor R11 (10 kΩ) + NTC; R12/R13 formam o Vcc/2 do "ESP T−", ainda sem pino de ADC.
 - **Aquecedor:** GPIO7 aciona o AO3400, que liga o aquecedor (on/off direto).
 - **OD:** fora do escopo por enquanto.
 

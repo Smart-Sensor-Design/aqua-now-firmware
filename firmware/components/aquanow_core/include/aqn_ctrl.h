@@ -33,6 +33,8 @@ typedef struct {
     aqn_meas_out_t ev;      /* evento da medição neste passo (AQN_MEAS_EV_NONE se nenhum) */
     bool ph_volts_ok;       /* a cola converteu a contagem do pH em volts (só no evento PH) */
     float ph_volts;
+    bool temp_volts_ok;     /* a cola converteu a contagem do NTC em volts (só no evento TEMP) */
+    float temp_volts;
 } aqn_ctrl_in_t;
 
 typedef struct {

@@ -7,13 +7,15 @@
 #include <stdint.h>
 #include <string.h>
 
-/* Contagem do ADC para uma temperatura, com a calibração padrão do NTC (inverso
- * exato de aqn_ntc_raw_to_celsius). */
-static double raw_for_celsius(double t_c) {
-    const double rs = 12520.0, r0 = 10000.0, t0 = 25.0, beta = 3950.0;
-    const double r = r0 * exp(beta * (1.0 / (t_c + 273.15) - 1.0 / (t0 + 273.15)));
-    return 4095.0 * r / (r + rs);
+/* Tensão no GPIO8 para uma temperatura (circuito de 30/11/2026: R11 10 kΩ do GPIO19 a 3,3 V até o nó, NTC do nó ao GND). */
+static double volts_for_celsius(double t_c) {
+    const double r = 10000.0 * exp(3950.0 * (1.0 / (t_c + 273.15) - 1.0 / 298.15));
+    return 3.3 * r / (10000.0 + r);
 }
+/* Nos testes de ponta a ponta o "ADC" falso é linear: contagem = tensão / 3,3 · 4095 (a cola real usa a calibração do ADC). */
+static double raw_for_celsius(double t_c) { return volts_for_celsius(t_c) / 3.3 * 4095.0; }
+static float volts_for_raw(float counts) { return counts * 3.3f / 4095.0f; }
+#define NTC_ABERTO_V 3.25f        /* J5 vazio: o R11 puxa o nó para perto de Vcc, ainda abaixo do trilho do ADC */
 
 static aqn_cfg_t cfg_c_fixed(void) {
     aqn_cfg_t c = aqn_cfg_default();
@@ -42,6 +44,15 @@ static aqn_ctrl_in_t in_temp(double t_c) {
     in.ev.used = 20;
     in.ev.requested = 20;
     in.ev.valid = true;
+    in.temp_volts_ok = true;
+    in.temp_volts = (float)volts_for_celsius(t_c);
+    return in;
+}
+
+/* Medição que o ADC considera boa (sem trilho), mas com o J5 vazio: só a conversão pelo circuito sabe que é aberto. */
+static aqn_ctrl_in_t in_temp_aberto(void) {
+    aqn_ctrl_in_t in = in_temp(25.0);
+    in.temp_volts = NTC_ABERTO_V;
     return in;
 }
 
@@ -146,6 +157,10 @@ static e2e_res_t run_e2e(double water_c, uint32_t bad_from_ms, uint32_t dur) {
         h.now = t;
         aqn_ctrl_in_t in = in_none();
         in.ev = aqn_meas_step(&m, t);
+        if (in.ev.ev == AQN_MEAS_EV_TEMP && in.ev.valid) {     /* o que a cola (control_task.c) faz com a contagem */
+            in.temp_volts_ok = true;
+            in.temp_volts = volts_for_raw(in.ev.mean_counts);
+        }
         const aqn_ctrl_out_t o = aqn_ctrl_step(&c, &in, t);
         if (in.ev.ev == AQN_MEAS_EV_TEMP && !in.ev.valid && !bad_seen) {
             bad_seen = true;
@@ -163,6 +178,31 @@ static e2e_res_t run_e2e(double water_c, uint32_t bad_from_ms, uint32_t dur) {
 int main(void) {
     const aqn_cfg_t cfg = cfg_c_fixed();
     const scenario_t normal = { 25.0, UINT32_MAX, UINT32_MAX };   /* água 5 °C abaixo do setpoint */
+
+    /* J5 vazio com o ADC "bom" (sem trilho): a conversão pelo circuito acusa aberto e o aquecedor não liga; uma leitura
+     * de verdade depois disso liga normalmente (água 5 °C abaixo do setpoint) */
+    {
+        aqn_ctrl_t c; aqn_ctrl_init(&c, &cfg);
+        bool on_aberto = false, on_depois = false, valid_aberto = false;
+        for (uint32_t t = 0; t < 30000; t++) {
+            aqn_ctrl_in_t in = in_none();
+            if (t % 1400 == 0) in = (t < 15000) ? in_temp_aberto() : in_temp(25.0);
+            const aqn_ctrl_out_t o = aqn_ctrl_step(&c, &in, t);
+            if (t < 15000) { on_aberto |= o.heater; valid_aberto |= o.temp_valid; }
+            else on_depois |= o.heater;
+        }
+        CHECK(!on_aberto);
+        CHECK(!valid_aberto);
+        CHECK(on_depois);
+    }
+
+    /* a cola não conseguiu converter a contagem em volts: inválida, mesmo com o ADC "bom" */
+    {
+        aqn_ctrl_t c; aqn_ctrl_init(&c, &cfg);
+        aqn_ctrl_in_t in = in_temp(25.0);
+        in.temp_volts_ok = false;
+        CHECK(!aqn_ctrl_step(&c, &in, 0).temp_valid);
+    }
 
     /* boot seguro: sem nenhuma leitura o aquecedor nunca liga */
     {

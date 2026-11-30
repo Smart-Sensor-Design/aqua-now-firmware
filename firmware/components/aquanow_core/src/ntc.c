@@ -2,12 +2,11 @@
 
 #include <math.h>
 
-#define AQN_ADC_MAX 4095.0
-
 aqn_ntc_cal_t aqn_ntc_cal_default(void)
 {
     const aqn_ntc_cal_t c = {
-        .series_ohm = 12520.0f,
+        .series_ohm = 10000.0f,
+        .vcc_v = 3.3f,
         .r0_ohm = 10000.0f,
         .t0_c = 25.0f,
         .beta = 3950.0f,
@@ -17,13 +16,25 @@ aqn_ntc_cal_t aqn_ntc_cal_default(void)
     return c;
 }
 
-float aqn_ntc_raw_to_celsius(float adc_avg, const aqn_ntc_cal_t *cal)
+float aqn_ntc_volts_to_ohm(float volts, const aqn_ntc_cal_t *cal)
 {
-    /* `!(x > 0)` também rejeita NaN. */
-    if (!(adc_avg > 0.0f) || adc_avg >= (float)AQN_ADC_MAX) {
+    /* `!(x > y)` também rejeita NaN. */
+    if (!(cal->vcc_v > 0.0f) || !(cal->series_ohm > 0.0f)) {
         return NAN;
     }
-    const double r_ntc = cal->series_ohm / ((AQN_ADC_MAX / adc_avg) - 1.0);
+    const float frac = volts / cal->vcc_v;
+    if (!(frac > AQN_NTC_SHORT_FRAC) || !(frac < AQN_NTC_OPEN_FRAC)) {
+        return NAN;
+    }
+    return (float)((double)cal->series_ohm * frac / (1.0 - frac));
+}
+
+float aqn_ntc_volts_to_celsius(float volts, const aqn_ntc_cal_t *cal)
+{
+    const float r_ntc = aqn_ntc_volts_to_ohm(volts, cal);
+    if (isnan(r_ntc)) {
+        return NAN;
+    }
     const double inv_t = log(r_ntc / cal->r0_ohm) / cal->beta + 1.0 / (cal->t0_c + 273.15);
     const double t_c = 1.0 / inv_t - 273.15;
     return (float)(cal->gain * t_c + cal->offset_c);

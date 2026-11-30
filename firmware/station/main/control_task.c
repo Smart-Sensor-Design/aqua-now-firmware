@@ -85,6 +85,8 @@ static void control_loop(void *arg)
         aqn_ctrl_in_t in = { .ev = aqn_meas_step(&meas, now) };
         if (in.ev.ev == AQN_MEAS_EV_PH && in.ev.valid) {
             in.ph_volts_ok = sensors_hw_ph_volts(in.ev.mean_counts, &in.ph_volts);
+        } else if (in.ev.ev == AQN_MEAS_EV_TEMP) {
+            in.temp_volts_ok = sensors_hw_temp_volts(in.ev.mean_counts, &in.temp_volts);
         }
 
         const aqn_ctrl_out_t out = aqn_ctrl_step(&ctrl, &in, now);
@@ -93,12 +95,11 @@ static void control_loop(void *arg)
          * amostras usadas/pedidas e quantas bateram no trilho do ADC (0 ou 4095 = fio solto ou em curto). Cores ANSI para
          * separar os sensores no monitor: ciano = NTC, magenta = pH, vermelho = leitura inválida. */
         if (in.ev.ev == AQN_MEAS_EV_TEMP) {
-            float v_ntc = NAN;
-            const bool v_ok = sensors_hw_temp_volts(in.ev.mean_counts, &v_ntc);
-            ESP_LOGI(TAG, LOG_NTC "NTC  bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s | tensao=%s%.3f V" LOG_FIM,
+            const float r_ntc = in.temp_volts_ok ? aqn_ntc_volts_to_ohm(in.temp_volts, &s_cfg.ntc) : NAN;
+            ESP_LOGI(TAG, LOG_NTC "NTC  bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s | tensao=%s%.3f V R=%.0f ohm T=%.2f" LOG_FIM,
                      (double)in.ev.mean_counts, (double)in.ev.min_counts, (double)in.ev.max_counts, in.ev.used, in.ev.requested,
-                     in.ev.rail_samples, in.ev.valid ? "valida" : LOG_ERRO "INVALIDA" LOG_NTC, v_ok ? "" : "(sem conversao) ",
-                     v_ok ? (double)v_ntc : 0.0);
+                     in.ev.rail_samples, in.ev.valid ? "valida" : LOG_ERRO "INVALIDA" LOG_NTC, in.temp_volts_ok ? "" : "(sem conversao) ",
+                     in.temp_volts_ok ? (double)in.temp_volts : 0.0, (double)r_ntc, (double)out.temp_c);
         } else if (in.ev.ev == AQN_MEAS_EV_PH) {
             ESP_LOGI(TAG, LOG_PH "pH   bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s | tensao=%s%.3f V pH=%.2f" LOG_FIM,
                      (double)in.ev.mean_counts, (double)in.ev.min_counts, (double)in.ev.max_counts, in.ev.used, in.ev.requested,

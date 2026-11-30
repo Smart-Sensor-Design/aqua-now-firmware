@@ -4,20 +4,18 @@
 extern "C" {
 #endif
 
-/* Conversão do NTC 10 kΩ (β 3950) lido pelo ADC de 12 bits em temperatura.
+/* Conversão do NTC 10 kΩ (β 3950) em temperatura, a partir da TENSÃO no GPIO8 ("ESP T+").
  *
- * A fórmula é a de temperature_monitor.c do Fish Finder (branch
- * totalmente-funcional): R = series_ohm / (4095 / raw - 1), equação Beta, depois
- * a correção por sonda.
+ * Circuito (folha 6, modificado em 30/11/2026): R11 = 10 kΩ do GPIO19 ("ESP V", 3,3 V) até o nó; o NTC (J5,
+ * "Sensor T") do nó ao GND; C11 filtra. Então V = Vcc · R_ntc / (R11 + R_ntc) e R_ntc = R11 · V / (Vcc − V).
+ * Temperatura MAIOR dá tensão MENOR. 0 °C ≈ 2,53 V, 25 °C = 1,65 V, 50 °C ≈ 0,87 V.
  *
- * ATENÇÃO: essa fórmula equivale a NTC no lado do GND e resistor em série no
- * 3,3 V, ou seja, temperatura MAIOR dá contagem MENOR (o comentário do código
- * do Fish Finder diz o contrário). A topologia real da placa AquaNow vem das
- * folhas restantes do esquemático; test_ntc.c fixa o comportamento atual para
- * que qualquer mudança falhe de forma visível. */
+ * Validade: V ≥ 90 % de Vcc (≈ −17 °C) é NTC aberto (o R11 puxa o nó para Vcc) e V ≤ 5 % de Vcc (≈ 100 °C) é
+ * NTC em curto. Os dois dão NAN, e a leitura inválida desliga o aquecedor. */
 
 typedef struct {
-    float series_ohm;  /* resistor efetivo; padrão 12520 (Fish Finder, commit 6bd6ec2) */
+    float series_ohm;  /* R11; padrão 10000 */
+    float vcc_v;       /* tensão do GPIO19 alto (ESP V); padrão 3,3 */
     float r0_ohm;      /* resistência do NTC em t0_c; 10000 */
     float t0_c;        /* 25 */
     float beta;        /* 3950 */
@@ -25,11 +23,17 @@ typedef struct {
     float offset_c;    /* padrão 0 */
 } aqn_ntc_cal_t;
 
+#define AQN_NTC_OPEN_FRAC   0.90f   /* V/Vcc a partir do qual o NTC está aberto */
+#define AQN_NTC_SHORT_FRAC  0.05f   /* V/Vcc até o qual o NTC está em curto */
+
 aqn_ntc_cal_t aqn_ntc_cal_default(void);
 
-/* adc_avg: contagem média do ADC (0..4095). Devolve °C, ou NAN se a contagem
- * for <= 0 (em curto), >= 4095 (aberto) ou NaN. */
-float aqn_ntc_raw_to_celsius(float adc_avg, const aqn_ntc_cal_t *cal);
+/* volts: tensão calibrada no GPIO8. Devolve a resistência do NTC em Ω, ou NAN se aberto, em curto, NaN ou Vcc
+ * inválido. */
+float aqn_ntc_volts_to_ohm(float volts, const aqn_ntc_cal_t *cal);
+
+/* Devolve °C (já com gain/offset_c), ou NAN nos mesmos casos de aqn_ntc_volts_to_ohm. */
+float aqn_ntc_volts_to_celsius(float volts, const aqn_ntc_cal_t *cal);
 
 /* Ajusta t_ref ≈ gain * t_meas + offset_c por mínimos quadrados (calibração em
  * banho de 3 pontos: 15, 25 e 35 °C). Devolve 0, ou -1 se n < 2 ou se as

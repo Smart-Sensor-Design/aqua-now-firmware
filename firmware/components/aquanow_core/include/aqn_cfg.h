@@ -16,7 +16,7 @@ extern "C" {
  * Princípio: configuração ausente, corrompida ou de outra versão NUNCA vira um
  * valor lido às cegas. Cai nos padrões seguros, com o aquecedor DESABILITADO. */
 
-#define AQN_CFG_VERSION 1
+#define AQN_CFG_VERSION 2   /* 2: calibração do NTC por tensão (vcc_v, R11 = 10 kΩ), 30/11/2026 */
 
 typedef enum { AQN_TYPE_M = 0, AQN_TYPE_C = 1 } aqn_station_type_t;
 
