@@ -29,6 +29,9 @@ typedef struct {
     bool (*read_ph_raw)(float *counts, void *ctx);   /* false = erro do ADC */
     bool (*read_temp_raw)(float *counts, void *ctx);
     void *ctx;
+    /* Opcional (NULL = sem referência): "ESP T−" (IO3), o Vcc/2 do R12/R13. Lido logo depois de cada amostra do NTC,
+     * com o GPIO19 alto, para a conversão medir o Vcc em vez de supor 3,3 V. */
+    bool (*read_temp_ref_raw)(float *counts, void *ctx);
 } aqn_meas_hw_t;
 
 typedef struct {
@@ -55,6 +58,8 @@ typedef struct {
     float min_counts;    /* menor e maior contagem lidas na fase, ANTES de qualquer descarte; NAN sem leitura */
     float max_counts;
     int rail_samples;    /* amostras no trilho do ADC (<= 0 ou >= 4095) */
+    bool ref_valid;      /* só no evento TEMP com read_temp_ref_raw: used >= requested / 2 e nenhuma no trilho */
+    float ref_mean_counts; /* média robusta da referência; NAN sem leitura */
 } aqn_meas_out_t;
 
 #define AQN_MEAS_MAX_SAMPLES 32
@@ -93,6 +98,9 @@ typedef struct aqn_meas {
     uint16_t n_rail;          /* destas, quantas no trilho do ADC */
     float min_c, max_c;       /* menor e maior contagem da fase (NAN sem leitura) */
     float samples[AQN_MEAS_MAX_SAMPLES];
+    uint16_t n_ref_valid;     /* referência do NTC: amostras devolvidas e quantas no trilho */
+    uint16_t n_ref_rail;
+    float ref_samples[AQN_MEAS_MAX_SAMPLES];
 } aqn_meas_t;
 
 aqn_meas_cfg_t aqn_meas_cfg_default(void);

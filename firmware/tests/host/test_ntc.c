@@ -16,6 +16,7 @@ int main(void) {
     aqn_ntc_cal_t c = aqn_ntc_cal_default();
     CHECK_NEAR(c.series_ohm, 10000.0f, 0.1f);
     CHECK_NEAR(c.vcc_v, 3.3f, 1e-6f);
+    CHECK_NEAR(c.ref_gain, 2.0f, 1e-6f);   /* "ESP T−" = Vcc · R13 / (R12 + R13) = Vcc / 2 */
     CHECK_NEAR(c.beta, 3950.0f, 0.1f);
     CHECK_NEAR(c.r0_ohm, 10000.0f, 0.1f);
     CHECK_NEAR(c.t0_c, 25.0f, 0.01f);
@@ -60,6 +61,18 @@ int main(void) {
     CHECK(fabsf(aqn_ntc_volts_to_celsius((float)volts_for(25.0, 3.25), &c) - 25.0f) > 0.3f);   /* com o Vcc errado, erra */
     v.vcc_v = 0.0f;                                                                             /* calibração corrompida */
     CHECK(isnan(aqn_ntc_volts_to_celsius(1.65f, &v)));
+
+    /* Vcc medido pela referência "ESP T−" (IO3): 2 × V(T−), aceito só dentro de ±10 % do nominal */
+    CHECK_NEAR(aqn_ntc_vcc_from_ref(1.65f, &c), 3.3f, 1e-5f);
+    CHECK_NEAR(aqn_ntc_vcc_from_ref(1.62f, &c), 3.24f, 1e-5f);
+    CHECK_NEAR(aqn_ntc_vcc_from_ref(0.5f * 3.3f * 0.91f, &c), 3.3f * 0.91f, 1e-4f);
+    CHECK(isnan(aqn_ntc_vcc_from_ref(0.5f * 3.3f * 0.89f, &c)));   /* R13 aberto/IO3 solto ou ADC muito fora */
+    CHECK(isnan(aqn_ntc_vcc_from_ref(0.5f * 3.3f * 1.11f, &c)));
+    CHECK(isnan(aqn_ntc_vcc_from_ref(0.0f, &c)));
+    CHECK(isnan(aqn_ntc_vcc_from_ref(NAN, &c)));
+    aqn_ntc_cal_t sem = c;
+    sem.ref_gain = 0.0f;                                             /* sem referência: não há o que medir */
+    CHECK(isnan(aqn_ntc_vcc_from_ref(1.65f, &sem)));
 
     /* correção por sonda (banho de 3 pontos) continua valendo */
     c.offset_c = 0.3f;

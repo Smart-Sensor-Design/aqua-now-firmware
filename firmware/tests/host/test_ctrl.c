@@ -46,6 +46,10 @@ static aqn_ctrl_in_t in_temp(double t_c) {
     in.ev.valid = true;
     in.temp_volts_ok = true;
     in.temp_volts = (float)volts_for_celsius(t_c);
+    in.ev.ref_valid = true;                   /* "ESP T−" = Vcc/2 */
+    in.ev.ref_mean_counts = 2047.5f;
+    in.temp_ref_volts_ok = true;
+    in.temp_ref_volts = 1.65f;
     return in;
 }
 
@@ -129,6 +133,7 @@ typedef struct {
 
 static void e2e_power(bool on, void *ctx) { (void)on; (void)ctx; }
 static bool e2e_ph(float *counts, void *ctx) { (void)ctx; *counts = 1800.0f; return true; }
+static bool e2e_ref(float *counts, void *ctx) { (void)ctx; *counts = 2047.5f; return true; }   /* 1,65 V */
 static bool e2e_temp(float *counts, void *ctx) {
     e2e_hw_t *h = ctx;
     const int i = h->idx++;
@@ -144,7 +149,7 @@ typedef struct { bool on_before_bad; bool on_after_bad; bool ever_on; uint32_t f
 
 static e2e_res_t run_e2e(double water_c, uint32_t bad_from_ms, uint32_t dur) {
     e2e_hw_t h = { 0, water_c, bad_from_ms, 0 };
-    aqn_meas_hw_t hw = { e2e_power, e2e_ph, e2e_temp, &h };
+    aqn_meas_hw_t hw = { e2e_power, e2e_ph, e2e_temp, &h, e2e_ref };
     aqn_meas_cfg_t mc = aqn_meas_cfg_default();
     aqn_meas_t m;
     aqn_meas_init(&m, &mc, &hw);
@@ -160,6 +165,8 @@ static e2e_res_t run_e2e(double water_c, uint32_t bad_from_ms, uint32_t dur) {
         if (in.ev.ev == AQN_MEAS_EV_TEMP && in.ev.valid) {     /* o que a cola (control_task.c) faz com a contagem */
             in.temp_volts_ok = true;
             in.temp_volts = volts_for_raw(in.ev.mean_counts);
+            in.temp_ref_volts_ok = in.ev.ref_valid;
+            in.temp_ref_volts = volts_for_raw(in.ev.ref_mean_counts);
         }
         const aqn_ctrl_out_t o = aqn_ctrl_step(&c, &in, t);
         if (in.ev.ev == AQN_MEAS_EV_TEMP && !in.ev.valid && !bad_seen) {
@@ -202,6 +209,42 @@ int main(void) {
         aqn_ctrl_in_t in = in_temp(25.0);
         in.temp_volts_ok = false;
         CHECK(!aqn_ctrl_step(&c, &in, 0).temp_valid);
+    }
+
+    /* Vcc medido pela referência: com o GPIO19 a 3,20 V, T+ e T− caem juntos e a temperatura sai certa */
+    {
+        aqn_ctrl_t c; aqn_ctrl_init(&c, &cfg);
+        aqn_ctrl_in_t in = in_temp(25.0);
+        in.temp_volts = (float)(volts_for_celsius(28.0) / 3.3 * 3.20);
+        in.temp_ref_volts = 1.60f;
+        const aqn_ctrl_out_t o = aqn_ctrl_step(&c, &in, 0);
+        CHECK(o.temp_valid);
+        CHECK_NEAR(o.temp_c, 28.0f, 0.01f);
+    }
+    /* sem referência válida (IO3 com trilho, falha do ADC ou fora de ±10 %): leitura inválida, aquecedor desligado */
+    {
+        aqn_ctrl_t c; aqn_ctrl_init(&c, &cfg);
+        aqn_ctrl_in_t in = in_temp(25.0);
+        in.ev.ref_valid = false;
+        CHECK(!aqn_ctrl_step(&c, &in, 0).temp_valid);
+        in = in_temp(25.0);
+        in.temp_ref_volts_ok = false;
+        CHECK(!aqn_ctrl_step(&c, &in, 1).temp_valid);
+        in = in_temp(25.0);
+        in.temp_ref_volts = 1.40f;                                  /* Vcc "medido" de 2,8 V: algo está errado */
+        CHECK(!aqn_ctrl_step(&c, &in, 2).temp_valid);
+    }
+    /* ref_gain = 0 (placa sem o "ESP T−"): ignora a referência e usa o vcc_v da calibração */
+    {
+        aqn_cfg_t semref = cfg;
+        semref.ntc.ref_gain = 0.0f;
+        aqn_ctrl_t c; aqn_ctrl_init(&c, &semref);
+        aqn_ctrl_in_t in = in_temp(25.0);
+        in.ev.ref_valid = false;
+        in.temp_ref_volts_ok = false;
+        const aqn_ctrl_out_t o = aqn_ctrl_step(&c, &in, 0);
+        CHECK(o.temp_valid);
+        CHECK_NEAR(o.temp_c, 25.0f, 0.01f);
     }
 
     /* boot seguro: sem nenhuma leitura o aquecedor nunca liga */

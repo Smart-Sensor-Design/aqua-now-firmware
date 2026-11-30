@@ -22,6 +22,8 @@ typedef struct {
     int temp_idx, ph_idx;                 /* índice da leitura dentro do padrão */
     bool first_power_event_logged;
     bool first_power_level;
+    int ref_reads, ref_reads_power_off;   /* leituras do "ESP T−" (IO3) e quantas com o NTC desligado */
+    int ref_mode, ref_idx;                /* padrões de leitura, ver f_ref */
 } fake_t;
 
 static void f_power(bool on, void *ctx) {
@@ -75,8 +77,24 @@ static bool f_temp(float *counts, void *ctx) {
     return true;
 }
 
+/* "ESP T−" (IO3): Vcc/2 do R12/R13, só tem tensão com o GPIO19 alto. */
+static bool f_ref(float *counts, void *ctx) {
+    fake_t *f = ctx;
+    f->ref_reads++;
+    if (!f->power) f->ref_reads_power_off++;
+    const int i = f->ref_idx++;
+    switch (f->ref_mode) {
+    case 1: *counts = (i % 20 == 4) ? 4095.0f : 2000.0f; break;   /* uma amostra no trilho por fase */
+    case 2: return false;                                         /* ADC falha */
+    case 3: *counts = (i % 2) ? 2004.0f : 1996.0f; break;         /* ruído normal */
+    case 4: *counts = 2000.0f + 10.0f * (float)(i / 20); break;   /* um valor por fase de 20: fase k lê 2000 + 10k */
+    default: *counts = f->power ? 2000.0f : 0.0f;
+    }
+    return true;
+}
+
 typedef struct {
-    aqn_meas_out_t first_ph, first_temp;
+    aqn_meas_out_t first_ph, first_temp, last_temp;
     bool got_ph, got_temp;
     int ph_outs, temp_outs;
     int ph_outs_after_first_temp;
@@ -94,7 +112,13 @@ static aqn_meas_cfg_t test_cfg(void) {
 }
 
 static aqn_meas_hw_t hw_of(fake_t *f) {
-    aqn_meas_hw_t hw = { f_power, f_ph, f_temp, f };
+    aqn_meas_hw_t hw = { f_power, f_ph, f_temp, f, NULL };
+    return hw;
+}
+
+static aqn_meas_hw_t hw_of_ref(fake_t *f) {
+    aqn_meas_hw_t hw = hw_of(f);
+    hw.read_temp_ref_raw = f_ref;
     return hw;
 }
 
@@ -125,6 +149,7 @@ static void run_steps(aqn_meas_t *m, fake_t *f, uint32_t t0, uint32_t steps, run
             r->last_ph_out_t = t;
         } else if (o.ev == AQN_MEAS_EV_TEMP) {
             if (!r->got_temp) { r->first_temp = o; r->got_temp = true; }
+            r->last_temp = o;
             r->temp_outs++;
             if (f->power) r->power_on_at_temp_event = true;
         }
@@ -300,6 +325,77 @@ int main(void) {
             CHECK(r.have_gap && r.min_ph_out_gap >= 1000);     /* e a pausa entre ciclos */
             CHECK(f.ph_reads_power_on == 0 && f.temp_reads_power_off == 0);
         }
+    }
+
+    /* referência do NTC ("ESP T−", IO3): amostrada junto com cada amostra do NTC, só com o GPIO19 alto */
+    {
+        fake_t f; fake_reset(&f, 0);
+        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of_ref(&f);
+        aqn_meas_init(&m, &c, &hw);
+        run_t r; memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 5000, &r);
+        CHECK(r.got_temp && r.first_temp.valid);
+        CHECK(r.first_temp.ref_valid);
+        CHECK_NEAR(r.first_temp.ref_mean_counts, 2000.0f, 0.01f);
+        CHECK(f.ref_reads == f.temp_reads);           /* um par (T+, T−) por amostra */
+        CHECK(f.ref_reads_power_off == 0);
+        CHECK(!r.first_ph.ref_valid);                 /* o pH não tem referência */
+    }
+    {   /* ruído normal: média das amostras */
+        fake_t f; fake_reset(&f, 0); f.ref_mode = 3;
+        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of_ref(&f);
+        aqn_meas_init(&m, &c, &hw);
+        run_t r; memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 5000, &r);
+        CHECK(r.first_temp.ref_valid);
+        CHECK_NEAR(r.first_temp.ref_mean_counts, 2000.0f, 0.01f);
+    }
+    {   /* uma amostra da referência no trilho: referência inválida, a leitura do NTC em si continua válida */
+        fake_t f; fake_reset(&f, 0); f.ref_mode = 1;
+        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of_ref(&f);
+        aqn_meas_init(&m, &c, &hw);
+        run_t r; memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 5000, &r);
+        CHECK(r.first_temp.valid && !r.first_temp.ref_valid);
+    }
+    {   /* ADC da referência falhando */
+        fake_t f; fake_reset(&f, 0); f.ref_mode = 2;
+        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of_ref(&f);
+        aqn_meas_init(&m, &c, &hw);
+        run_t r; memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 5000, &r);
+        CHECK(r.first_temp.valid && !r.first_temp.ref_valid);
+        CHECK(isnan(r.first_temp.ref_mean_counts));
+    }
+    {   /* sem a função de referência (NULL): nunca válida, nada quebra */
+        fake_t f; fake_reset(&f, 0);
+        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of(&f);
+        aqn_meas_init(&m, &c, &hw);
+        run_t r; memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 5000, &r);
+        CHECK(r.first_temp.valid && !r.first_temp.ref_valid && f.ref_reads == 0);
+    }
+    {   /* cada fase começa a média da referência do zero (ciclo normal e modo contínuo) */
+        for (int cont = 0; cont < 2; cont++) {
+            fake_t f; fake_reset(&f, 0); f.ref_mode = 4;
+            aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); c.temp_only = cont; c.idle_ms = cont ? 200 : 1000;
+            aqn_meas_hw_t hw = hw_of_ref(&f);
+            aqn_meas_init(&m, &c, &hw);
+            run_t r; memset(&r, 0, sizeof r);
+            run_steps(&m, &f, 0, 6000, &r);
+            CHECK(r.temp_outs >= 3);
+            CHECK(r.last_temp.ref_valid);
+            CHECK_NEAR(r.last_temp.ref_mean_counts, 2000.0f + 10.0f * (float)(r.temp_outs - 1), 0.01f);
+        }
+    }
+    {   /* modo contínuo de bancada também lê a referência */
+        fake_t f; fake_reset(&f, 0);
+        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); c.temp_only = true; c.idle_ms = 200;
+        aqn_meas_hw_t hw = hw_of_ref(&f);
+        aqn_meas_init(&m, &c, &hw);
+        run_t r; memset(&r, 0, sizeof r);
+        run_steps(&m, &f, 0, 2000, &r);
+        CHECK(r.first_temp.ref_valid && f.ref_reads_power_off == 0);
     }
 
     return g_fail != 0;

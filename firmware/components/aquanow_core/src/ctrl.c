@@ -23,7 +23,15 @@ void aqn_ctrl_init(aqn_ctrl_t *c, const aqn_cfg_t *cfg)
 aqn_ctrl_out_t aqn_ctrl_step(aqn_ctrl_t *c, const aqn_ctrl_in_t *in, uint32_t now_ms)
 {
     if (in->ev.ev == AQN_MEAS_EV_TEMP) {
-        const float t = (in->ev.valid && in->temp_volts_ok) ? aqn_ntc_volts_to_celsius(in->temp_volts, &c->cfg.ntc) : NAN;
+        /* Com referência (ref_gain > 0) o Vcc é o medido no "ESP T−"; sem ela válida, a leitura é inválida. */
+        aqn_ntc_cal_t ntc = c->cfg.ntc;
+        bool ok = in->ev.valid && in->temp_volts_ok;
+        if (ok && ntc.ref_gain > 0.0f) {
+            const float vcc = (in->ev.ref_valid && in->temp_ref_volts_ok) ? aqn_ntc_vcc_from_ref(in->temp_ref_volts, &ntc) : NAN;
+            ok = !isnan(vcc);
+            ntc.vcc_v = vcc;
+        }
+        const float t = ok ? aqn_ntc_volts_to_celsius(in->temp_volts, &ntc) : NAN;
         if (isnan(t)) {
             c->temp_last_ok = false;   /* NTC aberto, em curto, mau contato ou ADC falhou: inválida já */
         } else {

@@ -87,6 +87,7 @@ static void control_loop(void *arg)
             in.ph_volts_ok = sensors_hw_ph_volts(in.ev.mean_counts, &in.ph_volts);
         } else if (in.ev.ev == AQN_MEAS_EV_TEMP) {
             in.temp_volts_ok = sensors_hw_temp_volts(in.ev.mean_counts, &in.temp_volts);
+            in.temp_ref_volts_ok = in.ev.ref_valid && sensors_hw_temp_ref_volts(in.ev.ref_mean_counts, &in.temp_ref_volts);
         }
 
         const aqn_ctrl_out_t out = aqn_ctrl_step(&ctrl, &in, now);
@@ -95,11 +96,19 @@ static void control_loop(void *arg)
          * amostras usadas/pedidas e quantas bateram no trilho do ADC (0 ou 4095 = fio solto ou em curto). Cores ANSI para
          * separar os sensores no monitor: ciano = NTC, magenta = pH, vermelho = leitura inválida. */
         if (in.ev.ev == AQN_MEAS_EV_TEMP) {
-            const float r_ntc = in.temp_volts_ok ? aqn_ntc_volts_to_ohm(in.temp_volts, &s_cfg.ntc) : NAN;
-            ESP_LOGI(TAG, LOG_NTC "NTC  bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s | tensao=%s%.3f V R=%.0f ohm T=%.2f" LOG_FIM,
+            /* Mesma conta do núcleo (aqn_ctrl), só para mostrar: Vcc medido no "ESP T−" e a resistência do NTC. */
+            aqn_ntc_cal_t ntc = s_cfg.ntc;
+            const float vcc = in.temp_ref_volts_ok ? aqn_ntc_vcc_from_ref(in.temp_ref_volts, &ntc) : NAN;
+            if (ntc.ref_gain > 0.0f) {
+                ntc.vcc_v = vcc;
+            }
+            const float r_ntc = in.temp_volts_ok ? aqn_ntc_volts_to_ohm(in.temp_volts, &ntc) : NAN;
+            ESP_LOGI(TAG, LOG_NTC "NTC  bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s | T+=%.3f V T-=%.3f V%s Vcc=%.3f V R=%.0f ohm T=%.2f" LOG_FIM,
                      (double)in.ev.mean_counts, (double)in.ev.min_counts, (double)in.ev.max_counts, in.ev.used, in.ev.requested,
-                     in.ev.rail_samples, in.ev.valid ? "valida" : LOG_ERRO "INVALIDA" LOG_NTC, in.temp_volts_ok ? "" : "(sem conversao) ",
-                     in.temp_volts_ok ? (double)in.temp_volts : 0.0, (double)r_ntc, (double)out.temp_c);
+                     in.ev.rail_samples, in.ev.valid ? "valida" : LOG_ERRO "INVALIDA" LOG_NTC,
+                     in.temp_volts_ok ? (double)in.temp_volts : (double)NAN, in.temp_ref_volts_ok ? (double)in.temp_ref_volts : (double)NAN,
+                     in.ev.ref_valid ? "" : LOG_ERRO " (ref INVALIDA)" LOG_NTC, (double)vcc, (double)r_ntc,
+                     out.temp_valid ? (double)out.temp_c : (double)NAN);
         } else if (in.ev.ev == AQN_MEAS_EV_PH) {
             ESP_LOGI(TAG, LOG_PH "pH   bruto: media=%.1f min=%.0f max=%.0f amostras=%d/%d trilho=%d %s | tensao=%s%.3f V pH=%.2f" LOG_FIM,
                      (double)in.ev.mean_counts, (double)in.ev.min_counts, (double)in.ev.max_counts, in.ev.used, in.ev.requested,

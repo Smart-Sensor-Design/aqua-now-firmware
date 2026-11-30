@@ -48,7 +48,9 @@ void aqn_meas_abort(aqn_meas_t *m)
 
 static aqn_meas_out_t no_event(void)
 {
-    const aqn_meas_out_t o = { AQN_MEAS_EV_NONE, NAN, 0, 0, false, NAN, NAN, 0 };
+    const aqn_meas_out_t o = {
+        .ev = AQN_MEAS_EV_NONE, .mean_counts = NAN, .min_counts = NAN, .max_counts = NAN, .ref_mean_counts = NAN,
+    };
     return o;
 }
 
@@ -65,13 +67,19 @@ static aqn_meas_out_t close_phase(const aqn_meas_t *m, aqn_meas_ev_t ev, int req
     if (ev == AQN_MEAS_EV_TEMP && o.valid) {
         o.valid = (m->max_c - m->min_c) <= AQN_MEAS_MAX_TEMP_SPREAD_COUNTS;
     }
+    o.ref_valid = false;
+    o.ref_mean_counts = NAN;
+    if (ev == AQN_MEAS_EV_TEMP && m->hw.read_temp_ref_raw != NULL) {
+        const int used = aqn_stats_trimmed_mean(m->ref_samples, m->n_ref_valid, &o.ref_mean_counts);
+        o.ref_valid = used > 0 && used >= requested / 2 && m->n_ref_rail == 0;
+    }
     return o;
 }
 
-/* Uma amostra por chamada, respeitando o intervalo. Devolve true quando a fase
- * pediu todas as amostras. */
+/* Uma amostra por chamada, respeitando o intervalo. Com `ref`, lê a referência do NTC logo depois de cada amostra.
+ * Devolve true quando a fase pediu todas as amostras. */
 static bool take_sample(aqn_meas_t *m, uint32_t now_ms, uint16_t requested,
-                        bool (*read)(float *, void *))
+                        bool (*read)(float *, void *), bool (*ref)(float *, void *))
 {
     if (m->n_taken != 0 && (uint32_t)(now_ms - m->last_sample_at) < m->cfg.sample_gap_ms) {
         return false;
@@ -84,6 +92,12 @@ static bool take_sample(aqn_meas_t *m, uint32_t now_ms, uint16_t requested,
         }
         if (isnan(m->min_c) || counts < m->min_c) m->min_c = counts;
         if (isnan(m->max_c) || counts > m->max_c) m->max_c = counts;
+    }
+    if (ref != NULL && ref(&counts, m->hw.ctx)) {
+        m->ref_samples[m->n_ref_valid++] = counts;
+        if (counts <= 0.0f || counts >= AQN_MEAS_RAIL_COUNTS) {
+            m->n_ref_rail++;
+        }
     }
     m->last_sample_at = now_ms;
     m->n_taken++;
@@ -112,6 +126,8 @@ aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms)
                 m->n_taken = 0;
                 m->n_valid = 0;
                 m->n_rail = 0;
+                m->n_ref_valid = 0;
+                m->n_ref_rail = 0;
                 m->min_c = NAN;
                 m->max_c = NAN;
             } else {
@@ -126,13 +142,15 @@ aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms)
             m->n_taken = 0;
             m->n_valid = 0;
             m->n_rail = 0;
+            m->n_ref_valid = 0;
+            m->n_ref_rail = 0;
             m->min_c = NAN;
             m->max_c = NAN;
         }
         break;
 
     case AQN_MEAS_ST_PH_SAMPLING:
-        if (take_sample(m, now_ms, m->cfg.ph_samples, m->hw.read_ph_raw)) {
+        if (take_sample(m, now_ms, m->cfg.ph_samples, m->hw.read_ph_raw, NULL)) {
             const aqn_meas_out_t o = close_phase(m, AQN_MEAS_EV_PH, m->cfg.ph_samples);
             m->hw.temp_power(true, m->hw.ctx);   /* só agora o NTC pode ser energizado */
             m->power_on_at = now_ms;
@@ -147,13 +165,15 @@ aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms)
             m->n_taken = 0;
             m->n_valid = 0;
             m->n_rail = 0;
+            m->n_ref_valid = 0;
+            m->n_ref_rail = 0;
             m->min_c = NAN;
             m->max_c = NAN;
         }
         break;
 
     case AQN_MEAS_ST_TEMP_SAMPLING:
-        if (take_sample(m, now_ms, m->cfg.temp_samples, m->hw.read_temp_raw)) {
+        if (take_sample(m, now_ms, m->cfg.temp_samples, m->hw.read_temp_raw, m->hw.read_temp_ref_raw)) {
             if (!m->cfg.temp_only) {
                 m->hw.temp_power(false, m->hw.ctx);  /* desenergiza ANTES de devolver o evento */
                 m->power_off_at = now_ms;

@@ -22,6 +22,8 @@ static adc_cali_handle_t s_cali_ph;
 static bool s_cali_ph_ok;
 static adc_cali_handle_t s_cali_temp;
 static bool s_cali_temp_ok;
+static adc_cali_handle_t s_cali_ref;
+static bool s_cali_ref_ok;
 
 static void cb_temp_power(bool on, void *ctx)
 {
@@ -51,11 +53,18 @@ static bool cb_read_temp(float *counts, void *ctx)
     return read_raw(AQN_ADC1_CH_TEMP, counts);
 }
 
+static bool cb_read_temp_ref(float *counts, void *ctx)
+{
+    (void)ctx;
+    return read_raw(AQN_ADC1_CH_TEMP_REF, counts);
+}
+
 static const aqn_meas_hw_t s_meas_hw = {
     .temp_power = cb_temp_power,
     .read_ph_raw = cb_read_ph,
     .read_temp_raw = cb_read_temp,
     .ctx = NULL,
+    .read_temp_ref_raw = cb_read_temp_ref,
 };
 
 const aqn_meas_hw_t *sensors_hw_meas(void)
@@ -99,6 +108,10 @@ esp_err_t sensors_hw_init(void)
     if (err != ESP_OK) {
         return err;
     }
+    err = adc_oneshot_config_channel(s_adc, (adc_channel_t)AQN_ADC1_CH_TEMP_REF, &chan_cfg);
+    if (err != ESP_OK) {
+        return err;
+    }
 
     const adc_cali_curve_fitting_config_t cali_cfg = {
         .unit_id = AQN_ADC_UNIT,
@@ -118,7 +131,17 @@ esp_err_t sensors_hw_init(void)
     };
     s_cali_temp_ok = (adc_cali_create_scheme_curve_fitting(&cali_temp_cfg, &s_cali_temp) == ESP_OK);
     if (!s_cali_temp_ok) {
-        ESP_LOGW(TAG, "sem calibração de fábrica do ADC no canal do NTC: o log não mostrará a tensão");
+        ESP_LOGW(TAG, "sem calibração de fábrica do ADC no canal do NTC: a temperatura ficará inválida");
+    }
+    const adc_cali_curve_fitting_config_t cali_ref_cfg = {
+        .unit_id = AQN_ADC_UNIT,
+        .chan = (adc_channel_t)AQN_ADC1_CH_TEMP_REF,
+        .atten = AQN_ADC_ATTEN,
+        .bitwidth = AQN_ADC_WIDTH,
+    };
+    s_cali_ref_ok = (adc_cali_create_scheme_curve_fitting(&cali_ref_cfg, &s_cali_ref) == ESP_OK);
+    if (!s_cali_ref_ok) {
+        ESP_LOGW(TAG, "sem calibração de fábrica do ADC no canal da referência do NTC: a temperatura ficará inválida");
     }
     return ESP_OK;
 }
@@ -149,4 +172,9 @@ bool sensors_hw_ph_volts(float counts, float *volts)
 bool sensors_hw_temp_volts(float counts, float *volts)
 {
     return contagem_em_volts(s_cali_temp, s_cali_temp_ok, counts, volts);
+}
+
+bool sensors_hw_temp_ref_volts(float counts, float *volts)
+{
+    return contagem_em_volts(s_cali_ref, s_cali_ref_ok, counts, volts);
 }

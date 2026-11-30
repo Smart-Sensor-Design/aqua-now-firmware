@@ -35,6 +35,8 @@ typedef struct {
     float ph_volts;
     bool temp_volts_ok;     /* a cola converteu a contagem do NTC em volts (só no evento TEMP) */
     float temp_volts;
+    bool temp_ref_volts_ok; /* a cola converteu a referência "ESP T−" (ev.ref_mean_counts) em volts */
+    float temp_ref_volts;
 } aqn_ctrl_in_t;
 
 typedef struct {

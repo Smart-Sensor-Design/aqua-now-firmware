@@ -7,6 +7,7 @@ aqn_ntc_cal_t aqn_ntc_cal_default(void)
     const aqn_ntc_cal_t c = {
         .series_ohm = 10000.0f,
         .vcc_v = 3.3f,
+        .ref_gain = 2.0f,
         .r0_ohm = 10000.0f,
         .t0_c = 25.0f,
         .beta = 3950.0f,
@@ -27,6 +28,18 @@ float aqn_ntc_volts_to_ohm(float volts, const aqn_ntc_cal_t *cal)
         return NAN;
     }
     return (float)((double)cal->series_ohm * frac / (1.0 - frac));
+}
+
+float aqn_ntc_vcc_from_ref(float ref_volts, const aqn_ntc_cal_t *cal)
+{
+    if (!(cal->ref_gain > 0.0f)) {
+        return NAN;
+    }
+    const float vcc = cal->ref_gain * ref_volts;
+    if (!(fabsf(vcc - cal->vcc_v) <= AQN_NTC_VCC_TOL * cal->vcc_v)) {
+        return NAN;
+    }
+    return vcc;
 }
 
 float aqn_ntc_volts_to_celsius(float volts, const aqn_ntc_cal_t *cal)
