@@ -1,0 +1,6 @@
+PASS test_board
+PASS test_cfg
+PASS test_meas
+PASS test_ntc
+PASS test_ph
+PASS test_stats

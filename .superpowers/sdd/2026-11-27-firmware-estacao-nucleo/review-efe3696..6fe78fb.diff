@@ -1,0 +1,3322 @@
+# Review package: efe369681e8abb2c806cc1e10adfb210acf36b30..HEAD
+
+## Commits
+6fe78fb docs: progresso da Fase 1 (tarefas 1 a 8 concluídas, 9 e 10 aguardam a bancada)
+04e316a feat(station): tarefa de controle com PID, intertravamentos e modo de bancada
+e5dd924 feat(core): validade da leitura de temperatura (medição travada desliga o aquecedor)
+0bd3203 feat(station): camada de hardware com ADC compartilhado, sensores, aquecedor e NVS
+0b83b5c feat(core): intertravamentos, boot seguro e contingência da referência
+7ac5755 feat(core): PID com antecipação e janela de 10 s com tempo mínimo ligado
+1f977d8 feat(core): configuração com CRC, padrões seguros e validação do ΔT
+bbfb34b feat(core): máquina de estados de medição exclusiva entre pH e temperatura
+0254c6d feat(core): conversão do pH em volts com compensação de temperatura e critério de aceite
+d579161 feat(core): conversão do NTC (fórmula do Fish Finder) e calibração linear por sonda
+0a5a91d feat(core): média robusta com descarte de valores a mais de 2 desvios
+31a13d2 feat(firmware): esqueleto da estação, mapa de pinos e runner de testes no host
+
+## Files changed
+ .gitignore                                         |   2 +
+ docs/pendencias.md                                 |   2 +-
+ .../plans/2026-11-27-firmware-estacao-nucleo.md    | 106 +++++-----
+ docs/superpowers/plans/2026-11-27-roadmap.md       |  20 +-
+ firmware/README.md                                 |  50 +++++
+ firmware/components/aquanow_core/CMakeLists.txt    |   7 +
+ .../components/aquanow_core/include/aqn_board.h    |  25 +++
+ firmware/components/aquanow_core/include/aqn_cfg.h |  75 +++++++
+ .../components/aquanow_core/include/aqn_meas.h     |  93 +++++++++
+ firmware/components/aquanow_core/include/aqn_ntc.h |  42 ++++
+ firmware/components/aquanow_core/include/aqn_ph.h  |  41 ++++
+ firmware/components/aquanow_core/include/aqn_pid.h |  43 +++++
+ .../components/aquanow_core/include/aqn_safety.h   |  67 +++++++
+ .../components/aquanow_core/include/aqn_stats.h    |  17 ++
+ .../components/aquanow_core/include/aqn_window.h   |  38 ++++
+ firmware/components/aquanow_core/src/cfg.c         | 107 ++++++++++
+ firmware/components/aquanow_core/src/meas.c        | 134 +++++++++++++
+ firmware/components/aquanow_core/src/ntc.c         |  56 ++++++
+ firmware/components/aquanow_core/src/ph.c          |  49 +++++
+ firmware/components/aquanow_core/src/pid.c         |  53 +++++
+ firmware/components/aquanow_core/src/safety.c      |  63 ++++++
+ firmware/components/aquanow_core/src/stats.c       |  42 ++++
+ firmware/components/aquanow_core/src/window.c      |  50 +++++
+ firmware/station/CMakeLists.txt                    |  59 ++++++
+ firmware/station/main/CMakeLists.txt               |   4 +
+ firmware/station/main/Kconfig.projbuild            |  24 +++
+ firmware/station/main/adc_shared.c                 |  36 ++++
+ firmware/station/main/adc_shared.h                 |  23 +++
+ firmware/station/main/cfg_store.c                  |  43 +++++
+ firmware/station/main/cfg_store.h                  |  19 ++
+ firmware/station/main/control_task.c               | 172 +++++++++++++++++
+ firmware/station/main/control_task.h               |  33 ++++
+ firmware/station/main/heater_hw.c                  |  24 +++
+ firmware/station/main/heater_hw.h                  |  19 ++
+ firmware/station/main/main.c                       |  50 +++++
+ firmware/station/main/sensors_hw.c                 | 129 +++++++++++++
+ firmware/station/main/sensors_hw.h                 |  28 +++
+ firmware/station/sdkconfig.defaults                |  13 ++
+ firmware/station/sdkconfig.defaults.bench          |   4 +
+ firmware/station/version.txt                       |   1 +
+ firmware/tests/host/check.h                        |  18 ++
+ firmware/tests/host/run.sh                         |  33 ++++
+ firmware/tests/host/test_board.c                   |  13 ++
+ firmware/tests/host/test_cfg.c                     |  65 +++++++
+ firmware/tests/host/test_meas.c                    | 215 +++++++++++++++++++++
+ firmware/tests/host/test_ntc.c                     |  40 ++++
+ firmware/tests/host/test_ph.c                      |  36 ++++
+ firmware/tests/host/test_pid.c                     |  39 ++++
+ firmware/tests/host/test_safety.c                  |  79 ++++++++
+ firmware/tests/host/test_stats.c                   |  31 +++
+ firmware/tests/host/test_window.c                  |  69 +++++++
+ 51 files changed, 2438 insertions(+), 63 deletions(-)
+
+## Diff
+diff --git a/.gitignore b/.gitignore
+index 2910dcf..34a57ad 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -3,10 +3,12 @@
+ *.env.local
+ node_modules/
+ dist/
+ build/
+ sdkconfig
+ sdkconfig.old
+ managed_components/
+ __pycache__/
+ .venv/
+ *.pyc
++
++build-*/
+diff --git a/docs/pendencias.md b/docs/pendencias.md
+index 416d8b9..fddf4b7 100644
+--- a/docs/pendencias.md
++++ b/docs/pendencias.md
+@@ -1,20 +1,20 @@
+ # Pendências e decisões em aberto
+ 
+ Atualizado em 2026-11-27. Marcar como resolvido e registrar a resposta quando fechar.
+ 
+ ## Hardware (bloqueiam o firmware da estação)
+ 
+ - [x] Como o módulo PH4502C é desligado entre as medições? Resolvido pela nota do responsável: o PH4502C fica sempre alimentado e só o NTC é chaveado pelo GPIO19 (ver docs/hardware.md).
+ - [ ] Tempos de assentamento do pH depois de desligar o NTC, e do NTC depois de ligar o GPIO19: medir em bancada.
+ - [ ] Como o PH4502C é alimentado (5 V?) e como o PO chega ao GPIO2 (a saída pode passar de 3,3 V em pH baixo)? Está nas outras folhas do esquemático.
+-- [ ] GPIO19 é o pino USB D− do S3. Como saída, a USB nativa some e a gravação/console ficam só pela UART0. Confirmar.
++- [ ] GPIO19 é o pino USB D− do S3. Como saída, a USB nativa some e a gravação/console ficam só pela UART0. Pelo código do ESP-IDF 5.4 isso é o esperado (`hal/esp32s3/include/hal/gpio_ll.h:339-341` limpa `USB_SERIAL_JTAG_USB_PAD_ENABLE` ao selecionar GPIO19/20 como GPIO); falta confirmar na placa que a gravação por UART0 funciona.
+ - [ ] O que está nas outras 7 folhas do esquemático? Alimentação, nobreak, aquecedor, conectores.
+ - [ ] A tensão da bateria, a corrente do aquecedor, a boia, a falta de rede e a umidade interna ainda existem? Sem hardware, os intertravamentos correspondentes saem do projeto.
+ - [ ] WROOM-1 (antena PCB) ou WROOM-1U (antena externa)?
+ - [ ] Precisão do NTC: como garantir ≤0,05 °C entre sondas e ±0,2 °C no controle? Planejar calibração por sensor e ensaio.
+ - [ ] Topologia do NTC (no lado do GND ou do 3,3 V; ponte Wheatstone). A fórmula do Fish Finder (`temperature_monitor.c`, branch `totalmente-funcional`) equivale a NTC no lado do GND, mas o comentário do próprio código diz o contrário.
+ - [ ] Existe resistor de pull-down no gate do AO3400? O GPIO7 flutua durante reset e boot.
+ - [ ] Setpoint fixo de segurança para mais de 6 h sem referência: o padrão provisório do firmware é 20 °C, definir com o Nupélia.
+ 
+ ## Contrato e prazo (decisão comercial, não técnica)
+ 
+diff --git a/docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md b/docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md
+index 9be59e8..51bf22e 100644
+--- a/docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md
++++ b/docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md
+@@ -58,100 +58,100 @@ docs/ensaios/                     resultados de bancada
+ **Files:**
+ - Create: `firmware/components/aquanow_core/CMakeLists.txt`, `firmware/components/aquanow_core/include/aqn_board.h`
+ - Create: `firmware/tests/host/check.h`, `firmware/tests/host/run.sh`, `firmware/tests/host/test_board.c`
+ - Create: `firmware/station/CMakeLists.txt`, `firmware/station/version.txt`, `firmware/station/sdkconfig.defaults`, `firmware/station/main/CMakeLists.txt`, `firmware/station/main/main.c`
+ 
+ **Interfaces:**
+ - Produces: `aqn_board.h` com `AQN_PIN_PH_ADC` (2), `AQN_PIN_TEMP_ADC` (8), `AQN_PIN_TEMP_POWER` (19), `AQN_PIN_HEATER` (7), `AQN_PIN_RS485_DIR` (9), `AQN_PIN_RS485_TX` (10), `AQN_PIN_RS485_RX` (11), `AQN_PIN_UART0_TX` (43), `AQN_PIN_UART0_RX` (44), `AQN_PIN_BOOT` (0), `AQN_ADC1_CH_PH` (1), `AQN_ADC1_CH_TEMP` (7).
+ - Produces: `check.h` com `CHECK(cond)`, `CHECK_NEAR(a, b, tol)` e a variável `g_fail`; cada teste termina com `return g_fail != 0;`.
+ - Produces: `run.sh` que compila cada `test_*.c` com todos os `../../components/aquanow_core/src/*.c` (o glob vazio não pode quebrar), roda, imprime `PASS <nome>` ou `FALHA <nome>` (erro de compilação conta como falha) e sai com código 1 se algum falhar.
+ 
+-- [ ] **Step 1: Write the failing test**
++- [x] **Step 1: Write the failing test**
+ 
+ `firmware/tests/host/test_board.c` (inclui `aqn_board.h` e `check.h`):
+ 
+ ```c
+ int main(void) {
+     CHECK(AQN_PIN_PH_ADC == 2);      CHECK(AQN_PIN_TEMP_ADC == 8);
+     CHECK(AQN_PIN_TEMP_POWER == 19); CHECK(AQN_PIN_HEATER == 7);
+     CHECK(AQN_PIN_RS485_DIR == 9);   CHECK(AQN_PIN_RS485_TX == 10);
+     CHECK(AQN_PIN_RS485_RX == 11);   CHECK(AQN_PIN_UART0_TX == 43);
+     CHECK(AQN_PIN_UART0_RX == 44);   CHECK(AQN_PIN_BOOT == 0);
+     CHECK(AQN_ADC1_CH_PH == AQN_PIN_PH_ADC - 1);     /* GPIO1..10 = ADC1_CH0..9 */
+     CHECK(AQN_ADC1_CH_TEMP == AQN_PIN_TEMP_ADC - 1);
+     return g_fail != 0;
+ }
+ ```
+ 
+-- [ ] **Step 2: Run test to verify it fails**
++- [x] **Step 2: Run test to verify it fails**
+ 
+ Run: `firmware/tests/host/run.sh`
+ Expected: `FALHA test_board` (erro de compilação: `aqn_board.h` não existe) e código de saída 1.
+ 
+-- [ ] **Step 3: Implement `aqn_board.h`** com os `#define` acima e um comentário por pino citando o nome do sinal no esquemático ("PO pH", "ESP T", "ESP V", "AQC").
++- [x] **Step 3: Implement `aqn_board.h`** com os `#define` acima e um comentário por pino citando o nome do sinal no esquemático ("PO pH", "ESP T", "ESP V", "AQC").
+ 
+-- [ ] **Step 4: Run test to verify it passes**
++- [x] **Step 4: Run test to verify it passes**
+ 
+ Run: `firmware/tests/host/run.sh`
+ Expected: `PASS test_board`, código de saída 0.
+ 
+-- [ ] **Step 5: Criar o esqueleto ESP-IDF da estação.**
++- [x] **Step 5: Criar o esqueleto ESP-IDF da estação.**
+   - `firmware/station/CMakeLists.txt`: copiar o bloco de versão de `~/flow-ultra/CMakeLists.txt:21-61` (`<semver>+g<sha7>[.dirty]` a partir de `version.txt`, limite de 31 caracteres), com `EXTRA_COMPONENT_DIRS` apontando para `../components` e `project(aquanow-station)`.
+   - `version.txt`: `0.1.0`.
+   - `sdkconfig.defaults`: `CONFIG_IDF_TARGET="esp32s3"`, `CONFIG_ESP_CONSOLE_UART_DEFAULT=y`, `CONFIG_FREERTOS_HZ=1000` (o intervalo de 5 ms entre amostras exige tick de 1 ms), `CONFIG_ESP_TASK_WDT_EN=y`, `CONFIG_ESP_TASK_WDT_PANIC=y`, `CONFIG_ESP_BROWNOUT_DET=y`. Tamanho de flash e partições ficam para a Fase 4.
+   - `aquanow_core/CMakeLists.txt`: `SRCS` por `file(GLOB src/*.c)` (vazio nesta task, componente só de cabeçalho) e `INCLUDE_DIRS include`.
+   - `main.c`: `app_main` que registra em log `AquaNow estação <versão>` usando `esp_app_get_description()->version`.
+ 
+-- [ ] **Step 6: Build**
++- [x] **Step 6: Build**
+ 
+ Run: `. $IDF_PATH/export.sh && cd firmware/station && idf.py set-target esp32s3 && idf.py build`
+ Expected: `Project build complete` e, no início do log, a linha de versão `0.1.0+g<sha7>` (com `.dirty` se houver alterações não commitadas).
+ 
+-- [ ] **Step 7: Commit**
++- [x] **Step 7: Commit**
+ 
+ ```bash
+ git add firmware
+ git commit -m "feat(firmware): esqueleto da estação, mapa de pinos e runner de testes no host"
+ ```
+ 
+ ---
+ 
+ ### Task 2: Média robusta
+ 
+ **Files:**
+ - Create: `firmware/components/aquanow_core/include/aqn_stats.h`, `firmware/components/aquanow_core/src/stats.c`
+ - Test: `firmware/tests/host/test_stats.c`
+ 
+ **Interfaces:**
+ - Produces: `int aqn_stats_trimmed_mean(const float *v, int n, float *out);` Ignora `NaN`, descarta valores a mais de 2 desvios-padrão (populacional) da média (comparação estrita `>`), devolve a quantidade usada e grava a média em `*out` (`NAN` se nenhuma amostra válida).
+ 
+-- [ ] **Step 1: Write the failing test**
++- [x] **Step 1: Write the failing test**
+ 
+ ```c
+ float m;
+ float a[10] = {1,1,1,1,1,1,1,1,1,100};
+ CHECK(aqn_stats_trimmed_mean(a, 10, &m) == 9);   CHECK_NEAR(m, 1.0f, 1e-6f);
+ float b[3] = {NAN, 2.0f, 4.0f};
+ CHECK(aqn_stats_trimmed_mean(b, 3, &m) == 2);    CHECK_NEAR(m, 3.0f, 1e-6f);
+ float c[2] = {NAN, NAN};
+ CHECK(aqn_stats_trimmed_mean(c, 2, &m) == 0);    CHECK(isnan(m));
+ float d[1] = {5.0f};
+ CHECK(aqn_stats_trimmed_mean(d, 1, &m) == 1);    CHECK_NEAR(m, 5.0f, 1e-6f);
+ float e[4] = {2,2,2,2};                          /* desvio zero: nada é descartado */
+ CHECK(aqn_stats_trimmed_mean(e, 4, &m) == 4);    CHECK_NEAR(m, 2.0f, 1e-6f);
+ CHECK(aqn_stats_trimmed_mean(a, 0, &m) == 0);    CHECK(isnan(m));
+ ```
+ 
+-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_stats` (símbolo indefinido).
+-- [ ] **Step 3: Implement `aqn_stats_trimmed_mean` em `stats.c`**: duas passagens (média e desvio dos válidos; depois média dos que ficaram dentro de 2σ).
+-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_stats` e `PASS test_board`.
+-- [ ] **Step 5: Commit**
++- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_stats` (símbolo indefinido).
++- [x] **Step 3: Implement `aqn_stats_trimmed_mean` em `stats.c`**: duas passagens (média e desvio dos válidos; depois média dos que ficaram dentro de 2σ).
++- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_stats` e `PASS test_board`.
++- [x] **Step 5: Commit**
+ 
+ ```bash
+ git add firmware/components/aquanow_core firmware/tests/host/test_stats.c
+ git commit -m "feat(core): média robusta com descarte de valores a mais de 2 desvios"
+ ```
+ 
+ ---
+ 
+ ### Task 3: Conversão do NTC e calibração por sonda
+ 
+@@ -170,21 +170,21 @@ git commit -m "feat(core): média robusta com descarte de valores a mais de 2 de
+       float gain;        /* correção por sonda: T = gain * T_beta + offset_c; padrão 1.0f */
+       float offset_c;    /* padrão 0.0f */
+   } aqn_ntc_cal_t;
+   aqn_ntc_cal_t aqn_ntc_cal_default(void);
+   float aqn_ntc_raw_to_celsius(float adc_avg, const aqn_ntc_cal_t *cal);
+   int   aqn_ntc_fit_linear(const float *t_meas, const float *t_ref, int n, float *gain, float *offset_c);
+   ```
+ - `aqn_ntc_raw_to_celsius` reproduz a fórmula de `temperature_monitor.c` do Fish Finder: `R = series_ohm / (4095 / adc_avg - 1)`, equação Beta, depois `gain` e `offset_c`; devolve `NAN` se `adc_avg <= 0` ou `>= 4095`. **Atenção:** essa fórmula equivale a NTC no lado do GND e resistor em série no 3,3 V (então temperatura maior dá contagem **menor**), embora o comentário do código do Fish Finder diga o contrário. A topologia real da placa AquaNow vem das folhas restantes do esquemático (Fase 0) e o teste abaixo fixa o comportamento atual para que uma mudança falhe de forma visível.
+ - `aqn_ntc_fit_linear` ajusta `t_ref ≈ gain * t_meas + offset_c` por mínimos quadrados; devolve 0, ou -1 se `n < 2` ou se as medidas não variam.
+ 
+-- [ ] **Step 1: Write the failing test**
++- [x] **Step 1: Write the failing test**
+ 
+ ```c
+ aqn_ntc_cal_t c = aqn_ntc_cal_default();
+ CHECK_NEAR(c.series_ohm, 12520.0f, 0.1f); CHECK_NEAR(c.beta, 3950.0f, 0.1f);
+ CHECK_NEAR(c.r0_ohm, 10000.0f, 0.1f);     CHECK_NEAR(c.t0_c, 25.0f, 0.01f);
+ CHECK_NEAR(c.gain, 1.0f, 1e-6f);          CHECK_NEAR(c.offset_c, 0.0f, 1e-6f);
+ /* NTC = 10 kΩ => 25 °C; contagem = 4095 * 10000 / (10000 + 12520) = 1818.4 */
+ CHECK_NEAR(aqn_ntc_raw_to_celsius(1818.4f, &c), 25.0f, 0.05f);
+ /* mais quente => contagem menor (NTC no lado do GND) */
+ CHECK_NEAR(aqn_ntc_raw_to_celsius(1500.0f, &c), 32.46f, 0.15f);
+@@ -197,24 +197,24 @@ c.offset_c = 0.0f;  c.gain = 1.01f;
+ CHECK_NEAR(aqn_ntc_raw_to_celsius(1818.4f, &c), 25.25f, 0.05f);
+ /* ajuste: medido = 1,01 * ref + 0,2 */
+ float ref[3] = {15, 25, 35}, meas[3] = {15.35f, 25.45f, 35.55f}, g, o;
+ CHECK(aqn_ntc_fit_linear(meas, ref, 3, &g, &o) == 0);
+ CHECK_NEAR(g, 0.990099f, 1e-4f);  CHECK_NEAR(o, -0.198020f, 1e-4f);
+ CHECK(aqn_ntc_fit_linear(meas, ref, 1, &g, &o) == -1);
+ float same[3] = {20, 20, 20};
+ CHECK(aqn_ntc_fit_linear(same, ref, 3, &g, &o) == -1);
+ ```
+ 
+-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_ntc`.
+-- [ ] **Step 3: Implement `aqn_ntc_cal_default`, `aqn_ntc_raw_to_celsius` e `aqn_ntc_fit_linear` em `ntc.c`.** Fonte da fórmula: `git -C ~/SmartSensorDesign/fish-finder-esp-idf show origin/totalmente-funcional:main/temperature_monitor.c`.
+-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_ntc` e os anteriores.
+-- [ ] **Step 5: Commit**
++- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_ntc`.
++- [x] **Step 3: Implement `aqn_ntc_cal_default`, `aqn_ntc_raw_to_celsius` e `aqn_ntc_fit_linear` em `ntc.c`.** Fonte da fórmula: `git -C ~/SmartSensorDesign/fish-finder-esp-idf show origin/totalmente-funcional:main/temperature_monitor.c`.
++- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_ntc` e os anteriores.
++- [x] **Step 5: Commit**
+ 
+ ```bash
+ git add firmware/components/aquanow_core firmware/tests/host/test_ntc.c
+ git commit -m "feat(core): conversão do NTC (fórmula do Fish Finder) e calibração linear por sonda"
+ ```
+ 
+ ---
+ 
+ ### Task 4: Conversão do pH e calibração em volts
+ 
+@@ -233,21 +233,21 @@ git commit -m "feat(core): conversão do NTC (fórmula do Fish Finder) e calibra
+   } aqn_ph_cal_t;
+   int   aqn_ph_cal_fit(const aqn_ph_point_t *pts, int n, float t_cal_c, aqn_ph_cal_t *out);
+   float aqn_ph_from_volts(float volts, float temp_c, const aqn_ph_cal_t *cal);
+   bool  aqn_ph_cal_accept(const aqn_ph_cal_t *cal, float nominal_slope_v_ph,
+                           float nominal_v7, float v7_tol_v);
+   ```
+ - `aqn_ph_cal_fit`: mínimos quadrados de `V = a + b·pH`; `v7 = a + 7b`, `slope = b`; devolve -1 se `n < 2` ou se todos os pH forem iguais.
+ - `aqn_ph_from_volts`: `pH = 7 + (V − v7) / (slope · (T + 273,15) / (t_cal_c + 273,15))`; o pH 7 não depende da temperatura; devolve `NAN` se `volts` for `NaN`.
+ - `aqn_ph_cal_accept`: `|slope| / |nominal|` entre 0,92 e 1,02 **e** `|v7 − nominal_v7| ≤ v7_tol_v`. Os critérios da especificação (92–102 % e ±30 mV) pressupunham frente de pH de ganho conhecido; os valores nominais do PH4502C vêm da bancada (Task 11) e os números do teste são só fixtures da conta.
+ 
+-- [ ] **Step 1: Write the failing test**
++- [x] **Step 1: Write the failing test**
+ 
+ ```c
+ aqn_ph_point_t p2[2] = {{7.0f, 2.500f}, {4.0f, 3.040f}};
+ aqn_ph_cal_t c;
+ CHECK(aqn_ph_cal_fit(p2, 2, 25.0f, &c) == 0);
+ CHECK_NEAR(c.v7, 2.500f, 1e-4f);  CHECK_NEAR(c.slope_v_ph, -0.180f, 1e-4f);
+ CHECK_NEAR(aqn_ph_from_volts(2.8f, 25.0f, &c), 5.3333f, 0.002f);
+ CHECK_NEAR(aqn_ph_from_volts(2.8f, 35.0f, &c), 5.3875f, 0.003f); /* inclinação * 308,15/298,15 */
+ CHECK_NEAR(aqn_ph_from_volts(2.5f, 35.0f, &c), 7.0f, 1e-3f);     /* pH 7 não muda com a temperatura */
+ CHECK(isnan(aqn_ph_from_volts(NAN, 25.0f, &c)));
+@@ -260,24 +260,24 @@ CHECK(aqn_ph_cal_fit(dup, 2, 25.0f, &c) == -1);
+ aqn_ph_cal_t k = {2.500f, -0.180f, 25.0f};
+ CHECK(aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));
+ k.slope_v_ph = -0.166f; CHECK(aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));   /* 92,2 % */
+ k.slope_v_ph = -0.160f; CHECK(!aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));  /* 88,9 % */
+ k.slope_v_ph = -0.183f; CHECK(aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));   /* 101,7 % */
+ k.slope_v_ph = -0.186f; CHECK(!aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));  /* 103,3 % */
+ k.slope_v_ph = -0.180f; k.v7 = 2.54f;
+ CHECK(!aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));                          /* offset de 40 mV */
+ ```
+ 
+-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_ph`.
+-- [ ] **Step 3: Implement as três funções em `ph.c`.**
+-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_ph` e os anteriores.
+-- [ ] **Step 5: Commit**
++- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_ph`.
++- [x] **Step 3: Implement as três funções em `ph.c`.**
++- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_ph` e os anteriores.
++- [x] **Step 5: Commit**
+ 
+ ```bash
+ git add firmware/components/aquanow_core firmware/tests/host/test_ph.c
+ git commit -m "feat(core): conversão do pH em volts com compensação de temperatura e critério de aceite"
+ ```
+ 
+ ---
+ 
+ ### Task 5: Máquina de estados de medição exclusiva
+ 
+@@ -308,21 +308,21 @@ git commit -m "feat(core): conversão do pH em volts com compensação de temper
+       aqn_meas_ev_t ev; float mean_counts; int used; int requested; bool valid;
+   } aqn_meas_out_t;
+   typedef struct aqn_meas aqn_meas_t;   /* definição completa no cabeçalho, para alocar na pilha */
+   aqn_meas_cfg_t aqn_meas_cfg_default(void);
+   void           aqn_meas_init(aqn_meas_t *m, const aqn_meas_cfg_t *cfg, const aqn_meas_hw_t *hw);
+   aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms);
+   void           aqn_meas_abort(aqn_meas_t *m);
+   ```
+ - Comportamento: ciclo `PH_SETTLE → PH_SAMPLING → TEMP_SETTLE → TEMP_SAMPLING → IDLE`. `aqn_meas_init` chama `temp_power(false)` antes de qualquer outra coisa. O pH só é amostrado com `temp_power` em nível baixo e depois de `ph_settle_ms` desde a última chamada `temp_power(false)` (na primeira rodada, desde o primeiro `step`); a temperatura só com `temp_power` em nível alto e depois de `temp_settle_ms`. Cada `step` faz no máximo uma ação (uma amostra, uma troca de estado) e devolve `AQN_MEAS_EV_NONE` até uma fase fechar. Ao fechar a fase de temperatura, `temp_power(false)` é chamado antes de devolver o evento. `valid` é verdadeiro quando `used >= requested / 2`. Falha do ADC em todas as amostras gera um evento inválido (`used = 0`, `mean_counts = NAN`) e o ciclo continua. `aqn_meas_abort` chama `temp_power(false)` e volta a IDLE.
+ 
+-- [ ] **Step 1: Write the failing test** — harness com hardware falso (`fake_t`: nível de `power`, `now`, instantes `t_off`/`t_on` da última troca, contadores de leituras por estado de `power`, menor tempo decorrido desde a troca em cada leitura, flag `temp_adc_fails`, nível de `power` no primeiro evento). `read_ph_raw` devolve 1800, `read_temp_raw` devolve 1818,4. Laço `for (t = t0; ...; t++) { fake.now = t; out = aqn_meas_step(&m, t); }` com passos de 1 ms.
++- [x] **Step 1: Write the failing test** — harness com hardware falso (`fake_t`: nível de `power`, `now`, instantes `t_off`/`t_on` da última troca, contadores de leituras por estado de `power`, menor tempo decorrido desde a troca em cada leitura, flag `temp_adc_fails`, nível de `power` no primeiro evento). `read_ph_raw` devolve 1800, `read_temp_raw` devolve 1818,4. Laço `for (t = t0; ...; t++) { fake.now = t; out = aqn_meas_step(&m, t); }` com passos de 1 ms.
+ 
+ ```c
+ /* test_never_both_active */
+ CHECK(f.ph_reads > 0 && f.temp_reads > 0);
+ CHECK(f.ph_reads_power_on == 0);        /* pH nunca com o NTC energizado */
+ CHECK(f.temp_reads_power_off == 0);     /* temperatura só com o NTC energizado */
+ /* test_sample_counts */
+ CHECK(first_ph.requested == 32 && first_ph.used == 32 && first_ph.valid);
+ CHECK(first_temp.requested == 20 && first_temp.used == 20 && first_temp.valid);
+ CHECK_NEAR(first_ph.mean_counts, 1800.0f, 1e-3f);
+@@ -333,24 +333,24 @@ CHECK(f.first_power_event_logged && f.first_power_level == false);
+ /* test_adc_failure_invalid: read_temp_raw sempre falha */
+ CHECK(!first_temp.valid && first_temp.used == 0 && isnan(first_temp.mean_counts));
+ CHECK(ph_outputs_after_failure >= 1);   /* o ciclo não trava */
+ /* test_abort_powers_off: passos até f.power == true, depois aqn_meas_abort */
+ CHECK(f.power == false);
+ /* test_millis_wrap: t0 = 0xFFFFFF00u, 5000 passos (o contador dá a volta) */
+ CHECK(ph_outputs >= 3 && temp_outputs >= 3);
+ CHECK(f.min_ph_elapsed >= 200 && f.min_ph_elapsed < 100000);
+ ```
+ 
+-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_meas`.
+-- [ ] **Step 3: Implement `aqn_meas_cfg_default`, `aqn_meas_init`, `aqn_meas_step`, `aqn_meas_abort` em `meas.c`**, usando as amostras num buffer fixo de `float[32]` dentro de `aqn_meas_t` e `aqn_stats_trimmed_mean` para a média; todo intervalo por subtração sem sinal.
+-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_meas` e os anteriores.
+-- [ ] **Step 5: Commit**
++- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_meas`.
++- [x] **Step 3: Implement `aqn_meas_cfg_default`, `aqn_meas_init`, `aqn_meas_step`, `aqn_meas_abort` em `meas.c`**, usando as amostras num buffer fixo de `float[32]` dentro de `aqn_meas_t` e `aqn_stats_trimmed_mean` para a média; todo intervalo por subtração sem sinal.
++- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_meas` e os anteriores.
++- [x] **Step 5: Commit**
+ 
+ ```bash
+ git add firmware/components/aquanow_core firmware/tests/host/test_meas.c
+ git commit -m "feat(core): máquina de estados de medição exclusiva entre pH e temperatura"
+ ```
+ 
+ ---
+ 
+ ### Task 6: Configuração persistente
+ 
+@@ -380,21 +380,21 @@ git commit -m "feat(core): máquina de estados de medição exclusiva entre pH e
+   typedef enum { AQN_CFG_OK = 0, AQN_CFG_ERR_SIZE, AQN_CFG_ERR_CRC, AQN_CFG_ERR_VERSION } aqn_cfg_err_t;
+   uint32_t       aqn_crc32(const void *data, size_t len);            /* CRC-32 IEEE, como em flow_packet.h */
+   aqn_cfg_t      aqn_cfg_default(void);
+   size_t         aqn_cfg_encode(const aqn_cfg_t *c, uint8_t *buf, size_t cap);   /* 0 se cap insuficiente */
+   aqn_cfg_err_t  aqn_cfg_decode(const uint8_t *buf, size_t len, aqn_cfg_t *out);
+   bool           aqn_cfg_load_or_default(const uint8_t *buf, size_t len, aqn_cfg_t *out);
+   bool           aqn_cfg_set_delta_t(aqn_cfg_t *c, float delta_c);
+   ```
+ - Blob: 4 bytes de cabeçalho (magic `0xA5C0` little-endian, versão, reservado) + estrutura empacotada + CRC-32 de tudo que vem antes, em 4 bytes little-endian. `aqn_cfg_set_delta_t` só aceita valores de 0 a 6 em múltiplos de 0,1 (tolerância de 0,01 sobre o valor × 10); em caso de rejeição não altera a configuração.
+ 
+-- [ ] **Step 1: Write the failing test**
++- [x] **Step 1: Write the failing test**
+ 
+ ```c
+ aqn_cfg_t d = aqn_cfg_default();
+ CHECK(d.heater_enabled == 0 && d.mode == AQN_MODE_OFF);
+ CHECK(d.tmax_x10 == 350 && d.delta_t_x10 == 30);
+ CHECK(d.fixed_setpoint_x10 == 250 && d.safe_setpoint_x10 == 200);
+ uint8_t buf[AQN_CFG_BLOB_MAX];  size_t n = aqn_cfg_encode(&d, buf, sizeof buf);
+ CHECK(n > 0 && n <= AQN_CFG_BLOB_MAX);
+ aqn_cfg_t out;  CHECK(aqn_cfg_decode(buf, n, &out) == AQN_CFG_OK);
+ CHECK(memcmp(&out, &d, sizeof d) == 0);
+@@ -416,24 +416,24 @@ CHECK(aqn_cfg_set_delta_t(&c, 3.0f) && c.delta_t_x10 == 30);
+ CHECK(aqn_cfg_set_delta_t(&c, 0.0f) && c.delta_t_x10 == 0);
+ CHECK(aqn_cfg_set_delta_t(&c, 6.0f) && c.delta_t_x10 == 60);
+ CHECK(aqn_cfg_set_delta_t(&c, 0.1f) && c.delta_t_x10 == 1);
+ CHECK(!aqn_cfg_set_delta_t(&c, 6.1f) && c.delta_t_x10 == 1);
+ CHECK(!aqn_cfg_set_delta_t(&c, -0.1f));
+ CHECK(!aqn_cfg_set_delta_t(&c, 3.04f));
+ CHECK(!aqn_cfg_set_delta_t(&c, NAN));
+ CHECK(c.delta_t_x10 == 1);
+ ```
+ 
+-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_cfg`.
+-- [ ] **Step 3: Implement as funções de `aqn_cfg.h` em `cfg.c`.** O CRC-32 é o mesmo algoritmo de `flow_crc32_ieee` em `~/flow-ultra/main/flow_packet.h:98-112` (polinômio refletido 0xEDB88320, inicial 0xFFFFFFFF, complemento no final).
+-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_cfg` e os anteriores.
+-- [ ] **Step 5: Commit**
++- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_cfg`.
++- [x] **Step 3: Implement as funções de `aqn_cfg.h` em `cfg.c`.** O CRC-32 é o mesmo algoritmo de `flow_crc32_ieee` em `~/flow-ultra/main/flow_packet.h:98-112` (polinômio refletido 0xEDB88320, inicial 0xFFFFFFFF, complemento no final).
++- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_cfg` e os anteriores.
++- [x] **Step 5: Commit**
+ 
+ ```bash
+ git add firmware/components/aquanow_core firmware/tests/host/test_cfg.c
+ git commit -m "feat(core): configuração com CRC, padrões seguros e validação do ΔT"
+ ```
+ 
+ ---
+ 
+ ### Task 7: PID com antecipação e janela de 10 s
+ 
+@@ -455,21 +455,21 @@ git commit -m "feat(core): configuração com CRC, padrões seguros e validaçã
+   uint32_t aqn_window_on_ms(float duty, uint32_t window_ms, uint32_t min_on_ms);
+   typedef struct { uint32_t t0_ms, window_ms, on_ms, next_on_ms; bool started; } aqn_window_t;
+   void aqn_window_init(aqn_window_t *w, uint32_t window_ms);
+   void aqn_window_set_on(aqn_window_t *w, uint32_t on_ms);       /* vale a partir da próxima janela */
+   bool aqn_window_level(aqn_window_t *w, uint32_t now_ms, bool allowed);
+   ```
+ - Saída do PID: `duty = clamp(kp·e + I + kd·de/dt + ff_rate_gain·ref_rate + ff_loss_per_c·delta_t, 0, duty_max)`, com `e = setpoint − meas`. A integral é limitada a `[0, duty_max]` (anti-windup). Sem termo derivativo no primeiro passo.
+ - `aqn_window_on_ms`: `duty` `NaN` ou ≤ 0 dá 0; ≥ 1 dá `window_ms`; senão `duty · window_ms` arredondado ao milissegundo mais próximo, e um tempo menor que `min_on_ms` vira 0 se for menor que `min_on_ms / 2` e `min_on_ms` caso contrário.
+ - `aqn_window_level`: a primeira chamada inicia a janela; dentro da janela devolve verdadeiro enquanto `now − t0 < on_ms`; ao completar `window_ms` começa outra janela com o `on_ms` pendente; `allowed == false` devolve falso na mesma chamada.
+ 
+-- [ ] **Step 1: Write the failing tests**
++- [x] **Step 1: Write the failing tests**
+ 
+ `test_pid.c`:
+ ```c
+ aqn_pid_t p;
+ aqn_pid_init(&p, 0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+ CHECK_NEAR(aqn_pid_step(&p, 25, 25, 0, 0, 10), 0.0f, 1e-6f);   /* erro zero */
+ CHECK_NEAR(aqn_pid_step(&p, 26, 25, 0, 0, 10), 0.5f, 1e-6f);   /* kp · 1 °C */
+ CHECK_NEAR(aqn_pid_step(&p, 35, 25, 0, 0, 10), 1.0f, 1e-6f);   /* satura em duty_max */
+ CHECK_NEAR(aqn_pid_step(&p, 24, 25, 0, 0, 10), 0.0f, 1e-6f);   /* acima do setpoint: nunca negativo */
+ aqn_pid_init(&p, 0.5f, 0.0f, 0.0f, 0.7f, 0.0f, 0.0f);          /* limite de potência */
+@@ -508,24 +508,24 @@ CHECK(aqn_window_level(&w, 0, true));
+ aqn_window_set_on(&w, 8000);               /* mudança no meio da janela */
+ CHECK(!aqn_window_level(&w, 3000, true));  /* a janela atual continua com 3000 ms */
+ /* volta do contador de ms */
+ aqn_window_init(&w, 10000);  aqn_window_set_on(&w, 3000);
+ uint32_t t0 = 0xFFFFF000u;
+ CHECK(aqn_window_level(&w, t0, true));
+ CHECK(aqn_window_level(&w, t0 + 2999u, true));     /* cruza o zero do contador */
+ CHECK(!aqn_window_level(&w, t0 + 3000u, true));
+ ```
+ 
+-- [ ] **Step 2: Run tests to verify they fail** — `firmware/tests/host/run.sh`; Expected: `FALHA test_pid` e `FALHA test_window`.
+-- [ ] **Step 3: Implement `aqn_pid_init`, `aqn_pid_reset`, `aqn_pid_step` em `pid.c` e `aqn_window_on_ms`, `aqn_window_init`, `aqn_window_set_on`, `aqn_window_level` em `window.c`.** Para a integral, integrar `ki·e·dt` e travar em `[0, duty_max]` (integração condicional).
+-- [ ] **Step 4: Run tests to verify they pass** — `firmware/tests/host/run.sh`; Expected: `PASS test_pid` e `PASS test_window`, com os anteriores.
+-- [ ] **Step 5: Commit**
++- [x] **Step 2: Run tests to verify they fail** — `firmware/tests/host/run.sh`; Expected: `FALHA test_pid` e `FALHA test_window`.
++- [x] **Step 3: Implement `aqn_pid_init`, `aqn_pid_reset`, `aqn_pid_step` em `pid.c` e `aqn_window_on_ms`, `aqn_window_init`, `aqn_window_set_on`, `aqn_window_level` em `window.c`.** Para a integral, integrar `ki·e·dt` e travar em `[0, duty_max]` (integração condicional).
++- [x] **Step 4: Run tests to verify they pass** — `firmware/tests/host/run.sh`; Expected: `PASS test_pid` e `PASS test_window`, com os anteriores.
++- [x] **Step 5: Commit**
+ 
+ ```bash
+ git add firmware/components/aquanow_core firmware/tests/host/test_pid.c firmware/tests/host/test_window.c
+ git commit -m "feat(core): PID com antecipação e janela de 10 s com tempo mínimo ligado"
+ ```
+ 
+ ---
+ 
+ ### Task 8: Intertravamentos, boot seguro e contingência de referência
+ 
+@@ -549,21 +549,21 @@ git commit -m "feat(core): PID com antecipação e janela de 10 s com tempo mín
+   typedef struct { bool heater_allowed; uint32_t flags; } aqn_safety_out_t;
+   aqn_safety_out_t aqn_safety_eval(const aqn_safety_in_t *in);
+   typedef enum { AQN_REF_NORMAL, AQN_REF_HOLD, AQN_REF_SAFE } aqn_ref_state_t;
+   aqn_ref_state_t aqn_ref_state(uint32_t age_s);
+   uint32_t        aqn_ref_flags(aqn_ref_state_t st);
+   float           aqn_setpoint_select(aqn_ref_state_t st, float live_c, float last_c, float safe_c);
+   ```
+ - `aqn_safety_eval`: `heater_allowed` só se `heater_enabled && had_valid_reading && temp_valid`, `temp_c` não for `NaN`, esteja entre 0 e 50 °C (inclusive) e `temp_c <= tmax_c` (T igual a Tmax ainda é permitido; só `T > Tmax` desliga). Flags: `HEATER_ENABLED` espelha a entrada; `TEMP_SENSOR` se `!temp_valid`, `temp_c` for `NaN` ou fora de 0–50 °C; `OVERTEMP` se `temp_c > tmax_c`.
+ - `aqn_ref_state`: idade até 600 s é `NORMAL`; até 21 600 s é `HOLD`; acima disso `SAFE`. `aqn_ref_flags`: `HOLD` dá `NO_REFERENCE`; `SAFE` dá `NO_REFERENCE | CONTINGENCY`; `NORMAL` dá 0. `aqn_setpoint_select`: `NORMAL` usa `live_c`, `HOLD` usa `last_c`, `SAFE` usa `safe_c`.
+ 
+-- [ ] **Step 1: Write the failing test**
++- [x] **Step 1: Write the failing test**
+ 
+ ```c
+ aqn_safety_in_t in = { .temp_valid = true, .temp_c = 30.0f, .tmax_c = 35.0f,
+                        .heater_enabled = true, .had_valid_reading = true };
+ aqn_safety_out_t o = aqn_safety_eval(&in);
+ CHECK(o.heater_allowed && o.flags == AQN_FLAG_HEATER_ENABLED);
+ in.temp_c = 35.0f;  CHECK(aqn_safety_eval(&in).heater_allowed);              /* igual a Tmax */
+ in.temp_c = 35.1f;  o = aqn_safety_eval(&in);
+ CHECK(!o.heater_allowed && (o.flags & AQN_FLAG_OVERTEMP));
+ in.temp_c = 30.0f;  in.temp_valid = false;  o = aqn_safety_eval(&in);        /* ADC aberto/curto */
+@@ -585,24 +585,24 @@ CHECK(aqn_ref_state(0) == AQN_REF_NORMAL);      CHECK(aqn_ref_state(600) == AQN_
+ CHECK(aqn_ref_state(601) == AQN_REF_HOLD);      CHECK(aqn_ref_state(21600) == AQN_REF_HOLD);
+ CHECK(aqn_ref_state(21601) == AQN_REF_SAFE);
+ CHECK(aqn_ref_flags(AQN_REF_NORMAL) == 0);
+ CHECK(aqn_ref_flags(AQN_REF_HOLD) == AQN_FLAG_NO_REFERENCE);
+ CHECK(aqn_ref_flags(AQN_REF_SAFE) == (AQN_FLAG_NO_REFERENCE | AQN_FLAG_CONTINGENCY));
+ CHECK_NEAR(aqn_setpoint_select(AQN_REF_NORMAL, 28.0f, 27.0f, 20.0f), 28.0f, 1e-6f);
+ CHECK_NEAR(aqn_setpoint_select(AQN_REF_HOLD,   28.0f, 27.0f, 20.0f), 27.0f, 1e-6f);
+ CHECK_NEAR(aqn_setpoint_select(AQN_REF_SAFE,   28.0f, 27.0f, 20.0f), 20.0f, 1e-6f);
+ ```
+ 
+-- [ ] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_safety`.
+-- [ ] **Step 3: Implement as funções de `aqn_safety.h` em `safety.c`.**
+-- [ ] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_safety` e os anteriores (9 testes `PASS`: board, stats, ntc, ph, meas, cfg, pid, window, safety).
+-- [ ] **Step 5: Commit**
++- [x] **Step 2: Run test to verify it fails** — `firmware/tests/host/run.sh`; Expected: `FALHA test_safety`.
++- [x] **Step 3: Implement as funções de `aqn_safety.h` em `safety.c`.**
++- [x] **Step 4: Run test to verify it passes** — `firmware/tests/host/run.sh`; Expected: `PASS test_safety` e os anteriores (9 testes `PASS`: board, stats, ntc, ph, meas, cfg, pid, window, safety).
++- [x] **Step 5: Commit**
+ 
+ ```bash
+ git add firmware/components/aquanow_core firmware/tests/host/test_safety.c
+ git commit -m "feat(core): intertravamentos, boot seguro e contingência da referência"
+ ```
+ 
+ ---
+ 
+ ### Task 9: Camada de hardware ESP-IDF
+ 
+@@ -621,34 +621,34 @@ git commit -m "feat(core): intertravamentos, boot seguro e contingência da refe
+   const aqn_meas_hw_t *sensors_hw_meas(void);
+   bool                 sensors_hw_ph_volts(float counts, float *volts);  /* false sem calibração de fábrica do ADC */
+   /* heater_hw.h */
+   void heater_hw_init_safe(void);                  /* GPIO7 saída em nível baixo: PRIMEIRA ação de app_main */
+   void heater_hw_set(bool on);
+   /* cfg_store.h */
+   esp_err_t cfg_store_load(aqn_cfg_t *out);        /* NVS, blob "aqn_cfg"; decodifica ou usa padrões seguros */
+   esp_err_t cfg_store_save(const aqn_cfg_t *in);
+   ```
+ 
+-- [ ] **Step 1: Implement `adc_shared`** adaptando `git -C ~/SmartSensorDesign/fish-finder-esp-idf show origin/totalmente-funcional:main/adc_shared.c` (um handle por unidade, criado na primeira chamada; só chamar durante a inicialização, antes das tarefas).
+-- [ ] **Step 2: Implement `sensors_hw`.** Uma amostra por chamada de `read_ph_raw` e `read_temp_raw` (contagem bruta 0–4095); `temp_power` aciona o GPIO19; `sensors_hw_ph_volts` usa a calibração `curve fitting` da IDF para ADC1 a 12 dB e devolve falso se a eFuse não trouxer calibração (a estação então marca falha de pH, flag 3). Contagens brutas no NTC, como no Fish Finder.
+-- [ ] **Step 3: Implement `heater_hw` e `cfg_store`.** `heater_hw_init_safe` configura o GPIO7 como saída já em nível baixo; `cfg_store_load` usa `aqn_cfg_load_or_default` e nunca devolve erro por blob corrompido (devolve os padrões).
+-- [ ] **Step 4: Build**
++- [x] **Step 1: Implement `adc_shared`** adaptando `git -C ~/SmartSensorDesign/fish-finder-esp-idf show origin/totalmente-funcional:main/adc_shared.c` (um handle por unidade, criado na primeira chamada; só chamar durante a inicialização, antes das tarefas).
++- [x] **Step 2: Implement `sensors_hw`.** Uma amostra por chamada de `read_ph_raw` e `read_temp_raw` (contagem bruta 0–4095); `temp_power` aciona o GPIO19; `sensors_hw_ph_volts` usa a calibração `curve fitting` da IDF para ADC1 a 12 dB e devolve falso se a eFuse não trouxer calibração (a estação então marca falha de pH, flag 3). Contagens brutas no NTC, como no Fish Finder.
++- [x] **Step 3: Implement `heater_hw` e `cfg_store`.** `heater_hw_init_safe` configura o GPIO7 como saída já em nível baixo; `cfg_store_load` usa `aqn_cfg_load_or_default` e nunca devolve erro por blob corrompido (devolve os padrões).
++- [x] **Step 4: Build**
+ 
+ Run: `. $IDF_PATH/export.sh && cd firmware/station && idf.py build`
+ Expected: `Project build complete`, sem avisos novos nos arquivos de `main/`.
+ 
+ - [ ] **Step 5: Verificação em bancada (placa ligada, NTC e módulo de pH conectados).** Gravar uma versão de teste que chama `sensors_hw_init`, depois `aqn_meas_step` em laço e registra cada evento. Conferir:
+   - O log mostra eventos `PH` (32 amostras) e `TEMP` (20 amostras) alternados.
+   - Com analisador lógico ou osciloscópio, o GPIO19 fica em nível baixo durante as amostras de pH e em nível alto durante as de temperatura.
+   - Com o NTC em água a uma temperatura conhecida, `aqn_ntc_raw_to_celsius` indica essa temperatura com erro de até 1 °C (antes da calibração por sonda).
+   - Aquecendo o NTC com a mão, a contagem **diminui** (confirma a topologia assumida na Task 3; se aumentar, parar e abrir a pendência de topologia do roadmap).
+-- [ ] **Step 6: Commit**
++- [x] **Step 6: Commit**
+ 
+ ```bash
+ git add firmware/station
+ git commit -m "feat(station): camada de hardware com ADC compartilhado, sensores, aquecedor e NVS"
+ ```
+ 
+ ---
+ 
+ ### Task 10: Tarefa de controle e integração em `app_main`
+ 
+@@ -664,33 +664,35 @@ git commit -m "feat(station): camada de hardware com ADC compartilhado, sensores
+       float temp_c; bool temp_valid; float ph; bool ph_valid;
+       float setpoint_c; float duty; bool heater_on; uint32_t flags;
+   } aqn_state_t;
+   void control_task_start(const aqn_cfg_t *cfg);   /* cria a tarefa; passo de 1 ms; janela de 10 s */
+   aqn_state_t control_task_get_state(void);
+   ```
+ - `Kconfig.projbuild`: `AQN_BENCH_MODE` (bool), `AQN_BENCH_SETPOINT_X10` (int), `AQN_BENCH_TMAX_X10` (int). Com `AQN_BENCH_MODE`, a configuração vem do Kconfig (modo `AQN_MODE_FIXED`, aquecedor habilitado) em vez da NVS, para o ensaio ser determinístico. `sdkconfig.defaults.bench` liga o modo bancada.
+ - Ordem de `app_main`: `heater_hw_init_safe()` **antes de tudo**, depois NVS, `cfg_store_load`, `sensors_hw_init`, `control_task_start`.
+ - A tarefa de controle chama `aqn_meas_step` a cada 1 ms. No evento `TEMP`: converte com `aqn_ntc_raw_to_celsius`, atualiza `had_valid_reading` na primeira leitura válida. No evento `PH`: converte contagens em volts e em pH com a temperatura mais recente; se o evento for inválido ou `sensors_hw_ph_volts` falhar, `ph_valid = false` e a flag `AQN_FLAG_PH_SENSOR` sobe (o aquecedor não depende do pH). A cada início de janela de 10 s: seleciona o setpoint (nesta fase só `OFF` e `FIXED`; `FIXED` usa `fixed_setpoint_x10`), roda o PID com `ref_rate = 0` e `delta_t = 0`, converte em tempo ligado com `aqn_window_on_ms` (janela 10 000 ms, mínimo 1000 ms). A cada passo de 1 ms: `aqn_safety_eval` e `aqn_window_level` decidem `heater_hw_set`, e nenhuma condição de `aqn_safety_eval` pode ser atrasada para a próxima janela.
+ 
+-- [ ] **Step 1: Implement `control_task` e o `app_main` na ordem acima**, com um log por ciclo de pH/temperatura (`T=..., pH=..., sp=..., duty=..., flags=0x...`).
+-- [ ] **Step 2: Build**
++- [x] **Step 1: Implement `control_task` e o `app_main` na ordem acima**, com um log por ciclo de pH/temperatura (`T=..., pH=..., sp=..., duty=..., flags=0x...`).
++- [x] **Step 2: Build**
++
++Run: `. $IDF_PATH/export.sh && cd firmware/station && idf.py build` e, para a bancada, `idf.py -B build-bench -D SDKCONFIG=build-bench/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.bench" build` (o `SDKCONFIG_DEFAULTS` só vale quando ainda não existe um `sdkconfig`, por isso o diretório e o `sdkconfig` separados).
++Expected: os dois compilam (`Project build complete`) e `CONFIG_AQN_BENCH_MODE=y` aparece só em `build-bench/sdkconfig`.
+ 
+-Run: `. $IDF_PATH/export.sh && cd firmware/station && idf.py build` e `idf.py -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.bench" build`
+-Expected: os dois compilam (`Project build complete`).
++> **Acréscimo feito na execução:** `aqn_temp_is_fresh` e `AQN_TEMP_MAX_AGE_MS` (5000 ms) em `aqn_safety`, com testes. Uma leitura de temperatura mais velha que 5 s (medição travada) conta como inválida e desliga o aquecedor; sem isso a última temperatura manteria o aquecedor ligado.
+ 
+ - [ ] **Step 3: Verificação em bancada com o aquecedor trocado por LED ou carga fictícia no AO3400** (nunca com o aquecedor real nem com 220 V). Criar a bancada com setpoint 2 °C acima da água. Conferir:
+   - Boot: com o NTC desconectado, GPIO7 permanece em nível baixo desde o reset (multímetro) e o log mostra `TEMP_SENSOR` (flag 2).
+   - Com o NTC conectado, o aquecedor só liga depois da primeira leitura válida e o duty de cada janela de 10 s aparece no log.
+   - Sobretemperatura: reduzir `AQN_BENCH_TMAX_X10` para abaixo da temperatura da água e regravar; o GPIO7 vai a nível baixo em menos de 2 s a partir da leitura e a flag 4 aparece.
+   - NTC desconectado durante a operação (aquecedor ligado): GPIO7 vai a nível baixo em menos de 2 s e a flag 2 aparece.
+   - Reinício forçado (botão EN) com o aquecedor ligado: GPIO7 em nível baixo logo após o reset e sem religar antes da primeira leitura válida.
+-- [ ] **Step 4: Commit**
++- [x] **Step 4: Commit**
+ 
+ ```bash
+ git add firmware/station
+ git commit -m "feat(station): tarefa de controle com PID, intertravamentos e modo de bancada"
+ ```
+ 
+ ---
+ 
+ ### Task 11: Ensaio de bancada da estação e registro
+ 
+diff --git a/docs/superpowers/plans/2026-11-27-roadmap.md b/docs/superpowers/plans/2026-11-27-roadmap.md
+index 492ece1..036a608 100644
+--- a/docs/superpowers/plans/2026-11-27-roadmap.md
++++ b/docs/superpowers/plans/2026-11-27-roadmap.md
+@@ -51,30 +51,30 @@ Fase 0 (em paralelo com tudo) → Fase 1 → Fases 2 e 5 em paralelo → Fase 3
+ - [ ] Confirmar a variante do módulo (WROOM-1 com qual flash) e o tamanho da flash (define as partições OTA).
+ - [ ] Resolver as divergências proposta × escopo: prazo, pagamento e local de entrega.
+ - [ ] Fechar os cenários do experimento (+3 °C ou +3 e +5 °C; tamanho dos grupos; média dos naturais ou tanque par).
+ - [ ] Definir com o Nupélia o setpoint fixo de segurança para mais de 6 h sem referência (o padrão provisório é 20 °C).
+ - [ ] Decidir como o esboço do zip entra no repositório (recomendação: módulo a módulo, conforme cada fase, em vez de copiar tudo).
+ 
+ ## [ ] Fase 1: Firmware da estação, núcleo de medição e controle
+ 
+ Plano detalhado: `docs/superpowers/plans/2026-11-27-firmware-estacao-nucleo.md`.
+ 
+-- [ ] Task 1: esqueleto ESP-IDF, mapa de pinos e runner de testes no host
+-- [ ] Task 2: média robusta
+-- [ ] Task 3: conversão do NTC e calibração por sonda
+-- [ ] Task 4: conversão do pH e calibração em volts
+-- [ ] Task 5: máquina de estados de medição exclusiva
+-- [ ] Task 6: configuração persistente com CRC e padrões seguros
+-- [ ] Task 7: PID com antecipação e janela de 10 s
+-- [ ] Task 8: intertravamentos, boot seguro e contingência de referência
+-- [ ] Task 9: camada de hardware ESP-IDF (ADC compartilhado, sensores, aquecedor, NVS)
+-- [ ] Task 10: tarefa de controle e integração em `app_main`
++- [x] Task 1: esqueleto ESP-IDF, mapa de pinos e runner de testes no host
++- [x] Task 2: média robusta
++- [x] Task 3: conversão do NTC e calibração por sonda
++- [x] Task 4: conversão do pH e calibração em volts
++- [x] Task 5: máquina de estados de medição exclusiva
++- [x] Task 6: configuração persistente com CRC e padrões seguros
++- [x] Task 7: PID com antecipação e janela de 10 s
++- [x] Task 8: intertravamentos, boot seguro e contingência de referência
++- [ ] Task 9: camada de hardware ESP-IDF (ADC compartilhado, sensores, aquecedor, NVS) — código e build prontos, falta a bancada
++- [ ] Task 10: tarefa de controle e integração em `app_main` — código e build prontos, falta a bancada
+ - [ ] Task 11: ensaio de bancada, calibração e tempos de assentamento medidos
+ 
+ ## [ ] Fase 2: Protocolo e rede da estação (ESP-NOW)
+ 
+ Plano detalhado: a escrever quando a Fase 1 estiver no fim. Reaproveitar do esboço do zip: `aquanow_frame`, `aquanow_ringlog` e a estrutura do protocolo (revistos sem os campos de hardware ausente).
+ 
+ - [ ] Quadro v1: cabeçalho de 12 bytes e telemetria sem os campos de hardware que não existe, com testes de host
+ - [ ] AES-128-CCM com chave por estação (mestra + MAC) e contador anti-replay (do zero; nenhum projeto existente tem)
+ - [ ] Pares ESP-NOW, ACK de aplicação, 3 tentativas com espera crescente, atraso aleatório de 0 a 3 s
+ - [ ] Buffer em anel na flash (LittleFS, cerca de 10 000 registros, 7 dias) e reenvio em lotes
+diff --git a/firmware/README.md b/firmware/README.md
+new file mode 100644
+index 0000000..c437c6c
+--- /dev/null
++++ b/firmware/README.md
+@@ -0,0 +1,50 @@
++# Firmware AquaNow
++
++```
++components/aquanow_core/   lógica pura em C, sem ESP-IDF (testada no PC)
++station/                   projeto ESP-IDF da estação (ESP32-S3)
++tests/host/                testes de host
++```
++
++## Testes no PC (sem placa, sem ESP-IDF)
++
++```sh
++firmware/tests/host/run.sh
++```
++
++Imprime `PASS <nome>` ou `FALHA <nome>` por teste e sai com código 1 se algum falhar.
++
++## Compilar a estação
++
++Requer ESP-IDF 5.4 (instalado em `~/esp/esp-idf`).
++
++```sh
++# Se o python3 padrão for mais novo que os ambientes do IDF 5.4 (hoje o padrão é
++# 3.15 e os ambientes são 3.9, 3.13 e 3.14), use o 3.13 só nesta sessão:
++mkdir -p /tmp/aqn-pybin && ln -sf /opt/homebrew/bin/python3.13 /tmp/aqn-pybin/python3
++export PATH=/tmp/aqn-pybin:$PATH
++
++. $IDF_PATH/export.sh
++cd firmware/station
++idf.py set-target esp32s3
++idf.py build
++```
++
++O log do CMake mostra a versão da imagem (`<semver>+g<sha7>[.dirty]`, a partir de
++`station/version.txt`).
++
++## Compilar para a bancada
++
++O modo de bancada põe a estação em tipo C, modo setpoint fixo e aquecedor habilitado,
++com setpoint e Tmax vindos do Kconfig (`AQN_BENCH_SETPOINT_X10`, `AQN_BENCH_TMAX_X10`).
++Use **só com LED ou carga fictícia no AO3400**, nunca com o aquecedor real.
++
++```sh
++cd firmware/station
++idf.py -B build-bench -D SDKCONFIG=build-bench/sdkconfig \
++       -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.bench" build
++```
++
++O diretório e o `sdkconfig` separados são necessários: o `SDKCONFIG_DEFAULTS` só vale
++quando ainda não existe um `sdkconfig`, então reaproveitar o `build/` não ligaria o
++modo de bancada.
+diff --git a/firmware/components/aquanow_core/CMakeLists.txt b/firmware/components/aquanow_core/CMakeLists.txt
+new file mode 100644
+index 0000000..b6616d7
+--- /dev/null
++++ b/firmware/components/aquanow_core/CMakeLists.txt
+@@ -0,0 +1,7 @@
++# Lógica pura da estação, sem dependência do ESP-IDF (testada no PC por
++# firmware/tests/host/run.sh). Vazio de fontes na Task 1: só o cabeçalho de pinos.
++file(GLOB AQN_CORE_SRCS "${CMAKE_CURRENT_LIST_DIR}/src/*.c")
++
++idf_component_register(
++    SRCS ${AQN_CORE_SRCS}
++    INCLUDE_DIRS "include")
+diff --git a/firmware/components/aquanow_core/include/aqn_board.h b/firmware/components/aquanow_core/include/aqn_board.h
+new file mode 100644
+index 0000000..777c674
+--- /dev/null
++++ b/firmware/components/aquanow_core/include/aqn_board.h
+@@ -0,0 +1,25 @@
++#pragma once
++/* Mapa de pinos fixo da estação (ESP32-S3), do esquemático
++ * docs/referencias/esquematico-esp32s3.pdf (folha /Sensores/ESP32-S3/).
++ * Estes pinos não mudam: o firmware se adapta a eles. Ver docs/hardware.md. */
++
++/* Entradas analógicas: todas em ADC1 (GPIO1..10 = ADC1_CH0..CH9), que funciona
++ * com ESP-NOW ligado. */
++#define AQN_PIN_PH_ADC       2   /* "PO pH": saída analógica do PH4502C */
++#define AQN_PIN_TEMP_ADC     8   /* "ESP T": nó do NTC 10k */
++#define AQN_ADC1_CH_PH       1   /* canal ADC1 do GPIO2 */
++#define AQN_ADC1_CH_TEMP     7   /* canal ADC1 do GPIO8 */
++
++/* Saídas */
++#define AQN_PIN_TEMP_POWER  19   /* "ESP V": 3,3 V que alimenta o NTC (também é o D- da USB do S3) */
++#define AQN_PIN_HEATER       7   /* "AQC": gate do AO3400 que liga o aquecedor */
++
++/* RS485 reservado para o sensor de OD (não implementado) */
++#define AQN_PIN_RS485_DIR    9
++#define AQN_PIN_RS485_TX    10
++#define AQN_PIN_RS485_RX    11
++
++/* Console e boot */
++#define AQN_PIN_UART0_TX    43   /* TXD0 */
++#define AQN_PIN_UART0_RX    44   /* RXD0 */
++#define AQN_PIN_BOOT         0
+diff --git a/firmware/components/aquanow_core/include/aqn_cfg.h b/firmware/components/aquanow_core/include/aqn_cfg.h
+new file mode 100644
+index 0000000..2b054bb
+--- /dev/null
++++ b/firmware/components/aquanow_core/include/aqn_cfg.h
+@@ -0,0 +1,75 @@
++#pragma once
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#include "aqn_ntc.h"
++#include "aqn_ph.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Configuração persistente da estação (vai para a NVS como um blob).
++ *
++ * Princípio: configuração ausente, corrompida ou de outra versão NUNCA vira um
++ * valor lido às cegas. Cai nos padrões seguros, com o aquecedor DESABILITADO. */
++
++#define AQN_CFG_VERSION 1
++
++typedef enum { AQN_TYPE_M = 0, AQN_TYPE_C = 1 } aqn_station_type_t;
++
++typedef enum {
++    AQN_MODE_OFF = 0,
++    AQN_MODE_FIXED = 1,
++    AQN_MODE_DELTA_NATURAL = 2,
++    AQN_MODE_DELTA_PAIR = 3,
++} aqn_ctrl_mode_t;
++
++typedef struct {
++    uint8_t tank_id;               /* 1..42; 0 = não configurado */
++    uint8_t type;                  /* aqn_station_type_t; padrão M */
++    uint8_t mode;                  /* aqn_ctrl_mode_t; padrão OFF */
++    uint8_t heater_enabled;        /* padrão 0 */
++    int16_t delta_t_x10;           /* 0..60 (décimos de °C); padrão 30 */
++    int16_t fixed_setpoint_x10;    /* padrão 250 */
++    int16_t safe_setpoint_x10;     /* contingência > 6 h sem referência; padrão 200 (a definir com o Nupélia) */
++    int16_t tmax_x10;              /* padrão 350 */
++    float   pid_kp, pid_ki, pid_kd;/* provisórios (0.5, 0.01, 0.0) até o ensaio em degrau */
++    aqn_ntc_cal_t ntc;
++    aqn_ph_cal_t ph;
++} aqn_cfg_t;
++
++#define AQN_CFG_BLOB_MAX 128
++
++typedef enum {
++    AQN_CFG_OK = 0,
++    AQN_CFG_ERR_SIZE,
++    AQN_CFG_ERR_CRC,
++    AQN_CFG_ERR_VERSION,   /* versão desconhecida ou formato que não é este */
++} aqn_cfg_err_t;
++
++/* CRC-32 IEEE (polinômio refletido 0xEDB88320, inicial e final 0xFFFFFFFF), o
++ * mesmo de flow_crc32_ieee do Flow Ultra. "123456789" dá 0xCBF43926. */
++uint32_t aqn_crc32(const void *data, size_t len);
++
++aqn_cfg_t aqn_cfg_default(void);
++
++/* Blob: 4 bytes de cabeçalho (magic 0xA5C0 em little-endian, versão, reservado),
++ * a estrutura, e o CRC-32 de tudo o que vem antes, em 4 bytes little-endian.
++ * Devolve o tamanho, ou 0 se cap não comporta. */
++size_t aqn_cfg_encode(const aqn_cfg_t *c, uint8_t *buf, size_t cap);
++
++aqn_cfg_err_t aqn_cfg_decode(const uint8_t *buf, size_t len, aqn_cfg_t *out);
++
++/* Decodifica ou, em qualquer erro (inclusive buf == NULL), grava os padrões em
++ * *out. Devolve true só se carregou um blob íntegro. */
++bool aqn_cfg_load_or_default(const uint8_t *buf, size_t len, aqn_cfg_t *out);
++
++/* ΔT de 0 a 6 °C, só em múltiplos de 0,1 °C. Em caso de rejeição não altera c. */
++bool aqn_cfg_set_delta_t(aqn_cfg_t *c, float delta_c);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/components/aquanow_core/include/aqn_meas.h b/firmware/components/aquanow_core/include/aqn_meas.h
+new file mode 100644
+index 0000000..080ca40
+--- /dev/null
++++ b/firmware/components/aquanow_core/include/aqn_meas.h
+@@ -0,0 +1,93 @@
++#pragma once
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Máquina de estados de medição EXCLUSIVA entre pH e temperatura.
++ *
++ * A água aterra os dois sensores: com o NTC energizado (GPIO19 em nível alto) a
++ * leitura do pH é deslocada. Por isso o ciclo é
++ *
++ *   PH_SETTLE -> PH_SAMPLING -> TEMP_SETTLE -> TEMP_SAMPLING -> IDLE -> ...
++ *
++ * - o pH só é amostrado com temp_power em nível baixo e depois de ph_settle_ms
++ *   desde a última chamada temp_power(false) (na primeira rodada, desde o
++ *   primeiro step);
++ * - a temperatura só com temp_power em nível alto e depois de temp_settle_ms;
++ * - temp_power(false) é chamado em aqn_meas_init e ANTES de devolver o evento da
++ *   temperatura.
++ *
++ * Todo intervalo é calculado por subtração sem sinal, então o contador de ms de
++ * 32 bits pode dar a volta (49,7 dias) sem travar nem inverter nada. */
++
++typedef struct {
++    void (*temp_power)(bool on, void *ctx);          /* GPIO19 */
++    bool (*read_ph_raw)(float *counts, void *ctx);   /* false = erro do ADC */
++    bool (*read_temp_raw)(float *counts, void *ctx);
++    void *ctx;
++} aqn_meas_hw_t;
++
++typedef struct {
++    uint16_t ph_samples;      /* 32 (limitado a AQN_MEAS_MAX_SAMPLES) */
++    uint16_t temp_samples;    /* 20 (limitado a AQN_MEAS_MAX_SAMPLES) */
++    uint32_t sample_gap_ms;   /* 5 */
++    uint32_t ph_settle_ms;    /* 200, provisório: medir na bancada (Task 11) */
++    uint32_t temp_settle_ms;  /* 100, provisório: medir na bancada (Task 11) */
++    uint32_t idle_ms;         /* 1000 */
++} aqn_meas_cfg_t;
++
++typedef enum { AQN_MEAS_EV_NONE, AQN_MEAS_EV_PH, AQN_MEAS_EV_TEMP } aqn_meas_ev_t;
++
++typedef struct {
++    aqn_meas_ev_t ev;
++    float mean_counts;   /* média robusta das contagens válidas; NAN se used == 0 */
++    int used;            /* amostras que entraram na média */
++    int requested;       /* amostras pedidas na fase */
++    bool valid;          /* used > 0 e used >= requested / 2 */
++} aqn_meas_out_t;
++
++#define AQN_MEAS_MAX_SAMPLES 32
++
++typedef enum {
++    AQN_MEAS_ST_IDLE = 0,
++    AQN_MEAS_ST_PH_SETTLE,
++    AQN_MEAS_ST_PH_SAMPLING,
++    AQN_MEAS_ST_TEMP_SETTLE,
++    AQN_MEAS_ST_TEMP_SAMPLING,
++} aqn_meas_state_t;
++
++/* Definição completa aqui para o chamador poder alocar na pilha; não mexer nos
++ * campos por fora. */
++typedef struct aqn_meas {
++    aqn_meas_cfg_t cfg;
++    aqn_meas_hw_t hw;
++    aqn_meas_state_t state;
++    bool started;             /* já houve o primeiro step depois de init/abort */
++    uint32_t power_off_at;    /* instante da última temp_power(false) */
++    uint32_t power_on_at;     /* instante da última temp_power(true) */
++    uint32_t phase_at;        /* início do IDLE */
++    uint32_t last_sample_at;
++    uint16_t n_taken;         /* amostras pedidas ao ADC nesta fase */
++    uint16_t n_valid;         /* amostras que o ADC devolveu */
++    float samples[AQN_MEAS_MAX_SAMPLES];
++} aqn_meas_t;
++
++aqn_meas_cfg_t aqn_meas_cfg_default(void);
++
++/* Copia cfg e hw e chama hw->temp_power(false) antes de qualquer outra coisa. */
++void aqn_meas_init(aqn_meas_t *m, const aqn_meas_cfg_t *cfg, const aqn_meas_hw_t *hw);
++
++/* Não bloqueante: faz no máximo uma ação (uma amostra ou uma troca de estado) e
++ * devolve AQN_MEAS_EV_NONE até uma fase fechar. */
++aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms);
++
++/* temp_power(false) e recomeço do ciclo pelo pH, no próximo step. */
++void aqn_meas_abort(aqn_meas_t *m);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/components/aquanow_core/include/aqn_ntc.h b/firmware/components/aquanow_core/include/aqn_ntc.h
+new file mode 100644
+index 0000000..34976f4
+--- /dev/null
++++ b/firmware/components/aquanow_core/include/aqn_ntc.h
+@@ -0,0 +1,42 @@
++#pragma once
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Conversão do NTC 10 kΩ (β 3950) lido pelo ADC de 12 bits em temperatura.
++ *
++ * A fórmula é a de temperature_monitor.c do Fish Finder (branch
++ * totalmente-funcional): R = series_ohm / (4095 / raw - 1), equação Beta, depois
++ * a correção por sonda.
++ *
++ * ATENÇÃO: essa fórmula equivale a NTC no lado do GND e resistor em série no
++ * 3,3 V, ou seja, temperatura MAIOR dá contagem MENOR (o comentário do código
++ * do Fish Finder diz o contrário). A topologia real da placa AquaNow vem das
++ * folhas restantes do esquemático; test_ntc.c fixa o comportamento atual para
++ * que qualquer mudança falhe de forma visível. */
++
++typedef struct {
++    float series_ohm;  /* resistor efetivo; padrão 12520 (Fish Finder, commit 6bd6ec2) */
++    float r0_ohm;      /* resistência do NTC em t0_c; 10000 */
++    float t0_c;        /* 25 */
++    float beta;        /* 3950 */
++    float gain;        /* correção por sonda: T = gain * T_beta + offset_c; padrão 1 */
++    float offset_c;    /* padrão 0 */
++} aqn_ntc_cal_t;
++
++aqn_ntc_cal_t aqn_ntc_cal_default(void);
++
++/* adc_avg: contagem média do ADC (0..4095). Devolve °C, ou NAN se a contagem
++ * for <= 0 (em curto), >= 4095 (aberto) ou NaN. */
++float aqn_ntc_raw_to_celsius(float adc_avg, const aqn_ntc_cal_t *cal);
++
++/* Ajusta t_ref ≈ gain * t_meas + offset_c por mínimos quadrados (calibração em
++ * banho de 3 pontos: 15, 25 e 35 °C). Devolve 0, ou -1 se n < 2 ou se as
++ * medidas não variam. */
++int aqn_ntc_fit_linear(const float *t_meas, const float *t_ref, int n,
++                       float *gain, float *offset_c);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/components/aquanow_core/include/aqn_ph.h b/firmware/components/aquanow_core/include/aqn_ph.h
+new file mode 100644
+index 0000000..774dc9f
+--- /dev/null
++++ b/firmware/components/aquanow_core/include/aqn_ph.h
+@@ -0,0 +1,41 @@
++#pragma once
++
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* pH a partir da tensão de saída do módulo PH4502C (PO, GPIO2).
++ *
++ * O ganho do módulo é dele (ajustado por trimpot), então a calibração é feita
++ * em VOLTS contra tampões, não em mV do eletrodo. A tensão em pH 7 não depende
++ * da temperatura; a inclinação escala com (T + 273,15) / (t_cal + 273,15). */
++
++typedef struct {
++    float ph;
++    float volts;
++} aqn_ph_point_t;
++
++typedef struct {
++    float v7;          /* tensão do módulo em pH 7 (V) */
++    float slope_v_ph;  /* V por unidade de pH, medida a t_cal_c (negativa) */
++    float t_cal_c;     /* temperatura da água na calibração */
++} aqn_ph_cal_t;
++
++/* Mínimos quadrados de V = a + b·pH; v7 = a + 7b e slope = b. Devolve 0, ou -1
++ * se n < 2 ou se todos os pontos têm o mesmo pH. */
++int aqn_ph_cal_fit(const aqn_ph_point_t *pts, int n, float t_cal_c, aqn_ph_cal_t *out);
++
++/* pH = 7 + (V - v7) / (slope · (T + 273,15) / (t_cal + 273,15)). NAN se volts ou
++ * a temperatura forem NaN ou se a calibração tiver inclinação zero. */
++float aqn_ph_from_volts(float volts, float temp_c, const aqn_ph_cal_t *cal);
++
++/* Critério de aceite: |inclinação| entre 92 % e 102 % da nominal E tensão em pH 7
++ * a no máximo v7_tol_v do nominal. Os nominais do PH4502C vêm da bancada. */
++bool aqn_ph_cal_accept(const aqn_ph_cal_t *cal, float nominal_slope_v_ph,
++                       float nominal_v7, float v7_tol_v);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/components/aquanow_core/include/aqn_pid.h b/firmware/components/aquanow_core/include/aqn_pid.h
+new file mode 100644
+index 0000000..4f14905
+--- /dev/null
++++ b/firmware/components/aquanow_core/include/aqn_pid.h
+@@ -0,0 +1,43 @@
++#pragma once
++
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* PID com antecipação para o aquecedor (o aquecedor só aquece: a saída é um
++ * ciclo de trabalho de 0 a duty_max, nunca negativo).
++ *
++ *   duty = clamp( kp·e + I + kd·de/dt
++ *                 + ff_rate_gain · taxa_da_referência
++ *                 + ff_loss_per_c · ΔT ,  0, duty_max )          e = setpoint − medida
++ *
++ * - antecipação: a taxa de variação da referência (°C/min) acompanha o
++ *   aquecimento matinal dos tanques naturais sem atraso; a perda estimada é
++ *   proporcional ao ΔT;
++ * - anti-windup por integração condicional, com a integral limitada a
++ *   [0, duty_max];
++ * - setpoint ou medida NaN dão duty 0 e não alteram o estado (uma leitura
++ *   inválida nunca vira potência nem contamina o integrador). */
++
++typedef struct {
++    float kp, ki, kd;
++    float i_term, prev_err;
++    float duty_max;       /* limite de potência, 0..1 */
++    float ff_loss_per_c;  /* duty por °C de ΔT */
++    float ff_rate_gain;   /* duty por (°C/min) da referência */
++    bool has_prev;
++} aqn_pid_t;
++
++void  aqn_pid_init(aqn_pid_t *p, float kp, float ki, float kd,
++                   float duty_max, float ff_loss_per_c, float ff_rate_gain);
++void  aqn_pid_reset(aqn_pid_t *p);
++
++/* ref_rate em °C/min; delta_t_c em °C; dt_s em segundos. Devolve 0..duty_max. */
++float aqn_pid_step(aqn_pid_t *p, float setpoint_c, float meas_c,
++                   float ref_rate_c_per_min, float delta_t_c, float dt_s);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/components/aquanow_core/include/aqn_safety.h b/firmware/components/aquanow_core/include/aqn_safety.h
+new file mode 100644
+index 0000000..f28fdac
+--- /dev/null
++++ b/firmware/components/aquanow_core/include/aqn_safety.h
+@@ -0,0 +1,67 @@
++#pragma once
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Intertravamentos do aquecedor, boot seguro e contingência da referência.
++ * Independem do PID: quem decide se o aquecedor PODE ligar é esta lógica, e o
++ * PID só decide quanto. Todas as dúvidas (NaN, leitura ausente, limite inválido)
++ * resolvem para "aquecedor desligado". */
++
++/* Bits de flags da telemetria, na numeração da especificação inicial. Os de
++ * hardware que não aparece no esquemático atual (rede elétrica, boia, corrente,
++ * umidade) ficam reservados. */
++#define AQN_FLAG_HEATER_ENABLED (1u << 1)
++#define AQN_FLAG_TEMP_SENSOR    (1u << 2)    /* falha ou fora de 0 a 50 °C */
++#define AQN_FLAG_PH_SENSOR      (1u << 3)
++#define AQN_FLAG_OVERTEMP       (1u << 4)
++#define AQN_FLAG_NO_REFERENCE   (1u << 6)
++#define AQN_FLAG_CONTINGENCY    (1u << 12)
++
++typedef struct {
++    bool  temp_valid;
++    float temp_c;
++    float tmax_c;
++    bool  heater_enabled;
++    bool  had_valid_reading;   /* houve ao menos uma leitura válida desde o boot */
++} aqn_safety_in_t;
++
++typedef struct {
++    bool     heater_allowed;
++    uint32_t flags;
++} aqn_safety_out_t;
++
++/* heater_allowed só se: habilitado, houve leitura válida desde o boot, a leitura
++ * atual é válida e está entre 0 e 50 °C (inclusive) e temp_c <= tmax_c (T igual a
++ * Tmax ainda é permitido; só T > Tmax desliga). Flags: HEATER_ENABLED espelha a
++ * entrada; TEMP_SENSOR se a leitura é inválida, NaN ou fora de 0 a 50 °C;
++ * OVERTEMP se temp_c > tmax_c. */
++aqn_safety_out_t aqn_safety_eval(const aqn_safety_in_t *in);
++
++/* Validade da leitura de temperatura. Se a medição travar, a última temperatura
++ * não pode manter o aquecedor ligado: a leitura vale por max_age_ms (cerca de 3
++ * ciclos de medição) e, vencida ou inexistente, conta como inválida. A idade usa
++ * subtração sem sinal, então a volta do contador de ms não a falsifica. */
++#define AQN_TEMP_MAX_AGE_MS 5000u
++bool aqn_temp_is_fresh(bool have_reading, uint32_t last_reading_ms, uint32_t now_ms,
++                       uint32_t max_age_ms);
++
++typedef enum { AQN_REF_NORMAL, AQN_REF_HOLD, AQN_REF_SAFE } aqn_ref_state_t;
++
++/* Idade da última referência recebida: até 600 s NORMAL; até 21 600 s HOLD
++ * (mantém o último setpoint); acima disso SAFE (setpoint fixo de segurança). */
++aqn_ref_state_t aqn_ref_state(uint32_t age_s);
++
++/* HOLD: NO_REFERENCE. SAFE: NO_REFERENCE | CONTINGENCY. NORMAL: 0. */
++uint32_t aqn_ref_flags(aqn_ref_state_t st);
++
++/* NORMAL usa live_c, HOLD usa last_c, SAFE (e qualquer valor desconhecido) usa safe_c. */
++float aqn_setpoint_select(aqn_ref_state_t st, float live_c, float last_c, float safe_c);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/components/aquanow_core/include/aqn_stats.h b/firmware/components/aquanow_core/include/aqn_stats.h
+new file mode 100644
+index 0000000..495b632
+--- /dev/null
++++ b/firmware/components/aquanow_core/include/aqn_stats.h
+@@ -0,0 +1,17 @@
++#pragma once
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Média descartando valores a mais de 2 desvios-padrão (populacional) da média
++ * (comparação estrita: só `> 2σ` é descartado, então com desvio zero nada sai).
++ * Amostras NaN são ignoradas.
++ *
++ * Devolve a quantidade de amostras usadas na média (0 se nenhuma era válida) e
++ * grava a média em *out (NAN quando devolve 0). */
++int aqn_stats_trimmed_mean(const float *v, int n, float *out);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/components/aquanow_core/include/aqn_window.h b/firmware/components/aquanow_core/include/aqn_window.h
+new file mode 100644
+index 0000000..c37628a
+--- /dev/null
++++ b/firmware/components/aquanow_core/include/aqn_window.h
+@@ -0,0 +1,38 @@
++#pragma once
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Janela de acionamento do aquecedor: o duty do PID vira "ligado por on_ms de
++ * cada window_ms" (janela de 10 s, tempo mínimo ligado de 1 s).
++ *
++ * Todo contador é uint32_t em ms e todo intervalo é uma subtração sem sinal, então
++ * a volta do contador (49,7 dias) não inverte a janela. */
++
++/* duty NaN ou <= 0 dá 0; >= 1 dá window_ms; senão duty·window_ms arredondado ao ms
++ * mais próximo. Um tempo menor que min_on_ms vira 0 se for menor que
++ * min_on_ms / 2 e min_on_ms caso contrário. */
++uint32_t aqn_window_on_ms(float duty, uint32_t window_ms, uint32_t min_on_ms);
++
++typedef struct {
++    uint32_t t0_ms, window_ms, on_ms, next_on_ms;
++    bool started;
++} aqn_window_t;
++
++void aqn_window_init(aqn_window_t *w, uint32_t window_ms);
++
++/* Vale a partir da PRÓXIMA janela (a janela em curso não muda no meio). */
++void aqn_window_set_on(aqn_window_t *w, uint32_t on_ms);
++
++/* A primeira chamada inicia a janela. Devolve o nível do SSR/MOSFET: verdadeiro
++ * enquanto now - t0 < on_ms. allowed == false devolve falso na mesma chamada
++ * (intertravamentos nunca esperam o fim da janela). */
++bool aqn_window_level(aqn_window_t *w, uint32_t now_ms, bool allowed);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/components/aquanow_core/src/cfg.c b/firmware/components/aquanow_core/src/cfg.c
+new file mode 100644
+index 0000000..77b2966
+--- /dev/null
++++ b/firmware/components/aquanow_core/src/cfg.c
+@@ -0,0 +1,107 @@
++#include "aqn_cfg.h"
++
++#include <math.h>
++#include <string.h>
++
++#define CFG_MAGIC      0xA5C0u
++#define CFG_HEADER     4u
++#define CFG_TRAILER    4u
++#define CFG_BLOB_SIZE  (CFG_HEADER + sizeof(aqn_cfg_t) + CFG_TRAILER)
++
++_Static_assert(CFG_BLOB_SIZE <= AQN_CFG_BLOB_MAX, "AQN_CFG_BLOB_MAX é pequeno para aqn_cfg_t");
++
++uint32_t aqn_crc32(const void *data, size_t len)
++{
++    const uint8_t *p = data;
++    uint32_t crc = 0xFFFFFFFFu;
++    for (size_t i = 0; i < len; i++) {
++        crc ^= p[i];
++        for (int bit = 0; bit < 8; bit++) {
++            const uint32_t mask = (uint32_t)(-(int32_t)(crc & 1u));
++            crc = (crc >> 1) ^ (0xEDB88320u & mask);
++        }
++    }
++    return ~crc;
++}
++
++aqn_cfg_t aqn_cfg_default(void)
++{
++    aqn_cfg_t c;
++    memset(&c, 0, sizeof c);   /* padding determinístico: o blob e o memcmp dos testes dependem disso */
++    c.type = AQN_TYPE_M;
++    c.mode = AQN_MODE_OFF;
++    c.heater_enabled = 0;
++    c.delta_t_x10 = 30;
++    c.fixed_setpoint_x10 = 250;
++    c.safe_setpoint_x10 = 200;
++    c.tmax_x10 = 350;
++    c.pid_kp = 0.5f;
++    c.pid_ki = 0.01f;
++    c.pid_kd = 0.0f;
++    c.ntc = aqn_ntc_cal_default();
++    c.ph.t_cal_c = 25.0f;      /* inclinação 0 = sem calibração: aqn_ph_from_volts devolve NAN */
++    return c;
++}
++
++size_t aqn_cfg_encode(const aqn_cfg_t *c, uint8_t *buf, size_t cap)
++{
++    if (cap < CFG_BLOB_SIZE) {
++        return 0;
++    }
++    buf[0] = (uint8_t)(CFG_MAGIC & 0xFFu);
++    buf[1] = (uint8_t)(CFG_MAGIC >> 8);
++    buf[2] = AQN_CFG_VERSION;
++    buf[3] = 0;
++    memcpy(buf + CFG_HEADER, c, sizeof *c);
++    const uint32_t crc = aqn_crc32(buf, CFG_HEADER + sizeof *c);
++    for (int i = 0; i < 4; i++) {
++        buf[CFG_HEADER + sizeof *c + i] = (uint8_t)(crc >> (8 * i));
++    }
++    return CFG_BLOB_SIZE;
++}
++
++aqn_cfg_err_t aqn_cfg_decode(const uint8_t *buf, size_t len, aqn_cfg_t *out)
++{
++    if (buf == NULL || len != CFG_BLOB_SIZE) {
++        return AQN_CFG_ERR_SIZE;
++    }
++    const size_t body = CFG_HEADER + sizeof *out;
++    uint32_t stored = 0;
++    for (int i = 0; i < 4; i++) {
++        stored |= (uint32_t)buf[body + i] << (8 * i);
++    }
++    if (stored != aqn_crc32(buf, body)) {
++        return AQN_CFG_ERR_CRC;
++    }
++    const uint16_t magic = (uint16_t)(buf[0] | (buf[1] << 8));
++    if (magic != CFG_MAGIC || buf[2] != AQN_CFG_VERSION) {
++        return AQN_CFG_ERR_VERSION;
++    }
++    memcpy(out, buf + CFG_HEADER, sizeof *out);
++    return AQN_CFG_OK;
++}
++
++bool aqn_cfg_load_or_default(const uint8_t *buf, size_t len, aqn_cfg_t *out)
++{
++    aqn_cfg_t loaded;
++    if (aqn_cfg_decode(buf, len, &loaded) == AQN_CFG_OK) {
++        *out = loaded;
++        return true;
++    }
++    *out = aqn_cfg_default();
++    return false;
++}
++
++bool aqn_cfg_set_delta_t(aqn_cfg_t *c, float delta_c)
++{
++    if (isnan(delta_c)) {
++        return false;
++    }
++    const float x10 = delta_c * 10.0f;
++    const float r = roundf(x10);
++    if (fabsf(x10 - r) > 0.01f || r < 0.0f || r > 60.0f) {
++        return false;
++    }
++    c->delta_t_x10 = (int16_t)r;
++    return true;
++}
+diff --git a/firmware/components/aquanow_core/src/meas.c b/firmware/components/aquanow_core/src/meas.c
+new file mode 100644
+index 0000000..d82ff9d
+--- /dev/null
++++ b/firmware/components/aquanow_core/src/meas.c
+@@ -0,0 +1,134 @@
++#include "aqn_meas.h"
++
++#include "aqn_stats.h"
++
++#include <math.h>
++#include <string.h>
++
++static uint16_t clamp_samples(uint16_t n)
++{
++    if (n < 1) {
++        return 1;
++    }
++    return n > AQN_MEAS_MAX_SAMPLES ? AQN_MEAS_MAX_SAMPLES : n;
++}
++
++aqn_meas_cfg_t aqn_meas_cfg_default(void)
++{
++    const aqn_meas_cfg_t c = {
++        .ph_samples = 32,
++        .temp_samples = 20,
++        .sample_gap_ms = 5,
++        .ph_settle_ms = 200,
++        .temp_settle_ms = 100,
++        .idle_ms = 1000,
++    };
++    return c;
++}
++
++void aqn_meas_init(aqn_meas_t *m, const aqn_meas_cfg_t *cfg, const aqn_meas_hw_t *hw)
++{
++    memset(m, 0, sizeof *m);
++    m->cfg = *cfg;
++    m->cfg.ph_samples = clamp_samples(cfg->ph_samples);
++    m->cfg.temp_samples = clamp_samples(cfg->temp_samples);
++    m->hw = *hw;
++    m->state = AQN_MEAS_ST_PH_SETTLE;
++    m->started = false;
++    m->hw.temp_power(false, m->hw.ctx);   /* NTC desenergizado antes de qualquer coisa */
++}
++
++void aqn_meas_abort(aqn_meas_t *m)
++{
++    m->hw.temp_power(false, m->hw.ctx);
++    m->state = AQN_MEAS_ST_IDLE;
++    m->started = false;   /* o próximo step reinicia o ciclo e a contagem do assentamento */
++}
++
++static aqn_meas_out_t no_event(void)
++{
++    const aqn_meas_out_t o = { AQN_MEAS_EV_NONE, NAN, 0, 0, false };
++    return o;
++}
++
++static aqn_meas_out_t close_phase(const aqn_meas_t *m, aqn_meas_ev_t ev, int requested)
++{
++    aqn_meas_out_t o;
++    o.ev = ev;
++    o.requested = requested;
++    o.used = aqn_stats_trimmed_mean(m->samples, m->n_valid, &o.mean_counts);
++    o.valid = o.used > 0 && o.used >= requested / 2;
++    return o;
++}
++
++/* Uma amostra por chamada, respeitando o intervalo. Devolve true quando a fase
++ * pediu todas as amostras. */
++static bool take_sample(aqn_meas_t *m, uint32_t now_ms, uint16_t requested,
++                        bool (*read)(float *, void *))
++{
++    if (m->n_taken != 0 && (uint32_t)(now_ms - m->last_sample_at) < m->cfg.sample_gap_ms) {
++        return false;
++    }
++    float counts;
++    if (read(&counts, m->hw.ctx)) {
++        m->samples[m->n_valid++] = counts;   /* n_valid <= requested <= 32 */
++    }
++    m->last_sample_at = now_ms;
++    m->n_taken++;
++    return m->n_taken >= requested;
++}
++
++aqn_meas_out_t aqn_meas_step(aqn_meas_t *m, uint32_t now_ms)
++{
++    if (!m->started) {
++        m->started = true;
++        m->state = AQN_MEAS_ST_PH_SETTLE;
++        m->power_off_at = now_ms;   /* o NTC já estava desligado (init ou abort) */
++    }
++
++    switch (m->state) {
++    case AQN_MEAS_ST_IDLE:
++        if ((uint32_t)(now_ms - m->phase_at) >= m->cfg.idle_ms) {
++            m->state = AQN_MEAS_ST_PH_SETTLE;
++        }
++        break;
++
++    case AQN_MEAS_ST_PH_SETTLE:
++        if ((uint32_t)(now_ms - m->power_off_at) >= m->cfg.ph_settle_ms) {
++            m->state = AQN_MEAS_ST_PH_SAMPLING;
++            m->n_taken = 0;
++            m->n_valid = 0;
++        }
++        break;
++
++    case AQN_MEAS_ST_PH_SAMPLING:
++        if (take_sample(m, now_ms, m->cfg.ph_samples, m->hw.read_ph_raw)) {
++            const aqn_meas_out_t o = close_phase(m, AQN_MEAS_EV_PH, m->cfg.ph_samples);
++            m->hw.temp_power(true, m->hw.ctx);   /* só agora o NTC pode ser energizado */
++            m->power_on_at = now_ms;
++            m->state = AQN_MEAS_ST_TEMP_SETTLE;
++            return o;
++        }
++        break;
++
++    case AQN_MEAS_ST_TEMP_SETTLE:
++        if ((uint32_t)(now_ms - m->power_on_at) >= m->cfg.temp_settle_ms) {
++            m->state = AQN_MEAS_ST_TEMP_SAMPLING;
++            m->n_taken = 0;
++            m->n_valid = 0;
++        }
++        break;
++
++    case AQN_MEAS_ST_TEMP_SAMPLING:
++        if (take_sample(m, now_ms, m->cfg.temp_samples, m->hw.read_temp_raw)) {
++            m->hw.temp_power(false, m->hw.ctx);  /* desenergiza ANTES de devolver o evento */
++            m->power_off_at = now_ms;
++            const aqn_meas_out_t o = close_phase(m, AQN_MEAS_EV_TEMP, m->cfg.temp_samples);
++            m->state = AQN_MEAS_ST_IDLE;
++            m->phase_at = now_ms;
++            return o;
++        }
++        break;
++    }
++    return no_event();
++}
+diff --git a/firmware/components/aquanow_core/src/ntc.c b/firmware/components/aquanow_core/src/ntc.c
+new file mode 100644
+index 0000000..3edac03
+--- /dev/null
++++ b/firmware/components/aquanow_core/src/ntc.c
+@@ -0,0 +1,56 @@
++#include "aqn_ntc.h"
++
++#include <math.h>
++
++#define AQN_ADC_MAX 4095.0
++
++aqn_ntc_cal_t aqn_ntc_cal_default(void)
++{
++    const aqn_ntc_cal_t c = {
++        .series_ohm = 12520.0f,
++        .r0_ohm = 10000.0f,
++        .t0_c = 25.0f,
++        .beta = 3950.0f,
++        .gain = 1.0f,
++        .offset_c = 0.0f,
++    };
++    return c;
++}
++
++float aqn_ntc_raw_to_celsius(float adc_avg, const aqn_ntc_cal_t *cal)
++{
++    /* `!(x > 0)` também rejeita NaN. */
++    if (!(adc_avg > 0.0f) || adc_avg >= (float)AQN_ADC_MAX) {
++        return NAN;
++    }
++    const double r_ntc = cal->series_ohm / ((AQN_ADC_MAX / adc_avg) - 1.0);
++    const double inv_t = log(r_ntc / cal->r0_ohm) / cal->beta + 1.0 / (cal->t0_c + 273.15);
++    const double t_c = 1.0 / inv_t - 273.15;
++    return (float)(cal->gain * t_c + cal->offset_c);
++}
++
++int aqn_ntc_fit_linear(const float *t_meas, const float *t_ref, int n,
++                       float *gain, float *offset_c)
++{
++    if (n < 2) {
++        return -1;
++    }
++    double sx = 0.0, sy = 0.0;
++    for (int i = 0; i < n; i++) {
++        sx += t_meas[i];
++        sy += t_ref[i];
++    }
++    const double mx = sx / n, my = sy / n;
++    double sxx = 0.0, sxy = 0.0;
++    for (int i = 0; i < n; i++) {
++        sxx += (t_meas[i] - mx) * (t_meas[i] - mx);
++        sxy += (t_meas[i] - mx) * (t_ref[i] - my);
++    }
++    if (sxx < 1e-9) {
++        return -1;
++    }
++    const double g = sxy / sxx;
++    *gain = (float)g;
++    *offset_c = (float)(my - g * mx);
++    return 0;
++}
+diff --git a/firmware/components/aquanow_core/src/ph.c b/firmware/components/aquanow_core/src/ph.c
+new file mode 100644
+index 0000000..050a003
+--- /dev/null
++++ b/firmware/components/aquanow_core/src/ph.c
+@@ -0,0 +1,49 @@
++#include "aqn_ph.h"
++
++#include <math.h>
++
++int aqn_ph_cal_fit(const aqn_ph_point_t *pts, int n, float t_cal_c, aqn_ph_cal_t *out)
++{
++    if (n < 2) {
++        return -1;
++    }
++    double sx = 0.0, sy = 0.0;
++    for (int i = 0; i < n; i++) {
++        sx += pts[i].ph;
++        sy += pts[i].volts;
++    }
++    const double mx = sx / n, my = sy / n;
++    double sxx = 0.0, sxy = 0.0;
++    for (int i = 0; i < n; i++) {
++        sxx += (pts[i].ph - mx) * (pts[i].ph - mx);
++        sxy += (pts[i].ph - mx) * (pts[i].volts - my);
++    }
++    if (sxx < 1e-9) {
++        return -1;
++    }
++    const double b = sxy / sxx;
++    const double a = my - b * mx;
++    out->v7 = (float)(a + 7.0 * b);
++    out->slope_v_ph = (float)b;
++    out->t_cal_c = t_cal_c;
++    return 0;
++}
++
++float aqn_ph_from_volts(float volts, float temp_c, const aqn_ph_cal_t *cal)
++{
++    if (isnan(volts) || cal->slope_v_ph == 0.0f) {
++        return NAN;
++    }
++    const double scale = (temp_c + 273.15) / (cal->t_cal_c + 273.15);
++    return (float)(7.0 + (volts - cal->v7) / (cal->slope_v_ph * scale));
++}
++
++bool aqn_ph_cal_accept(const aqn_ph_cal_t *cal, float nominal_slope_v_ph,
++                       float nominal_v7, float v7_tol_v)
++{
++    if (nominal_slope_v_ph == 0.0f) {
++        return false;
++    }
++    const float ratio = fabsf(cal->slope_v_ph) / fabsf(nominal_slope_v_ph);
++    return ratio >= 0.92f && ratio <= 1.02f && fabsf(cal->v7 - nominal_v7) <= v7_tol_v;
++}
+diff --git a/firmware/components/aquanow_core/src/pid.c b/firmware/components/aquanow_core/src/pid.c
+new file mode 100644
+index 0000000..6a6528a
+--- /dev/null
++++ b/firmware/components/aquanow_core/src/pid.c
+@@ -0,0 +1,53 @@
++#include "aqn_pid.h"
++
++#include <math.h>
++#include <string.h>
++
++void aqn_pid_init(aqn_pid_t *p, float kp, float ki, float kd,
++                  float duty_max, float ff_loss_per_c, float ff_rate_gain)
++{
++    memset(p, 0, sizeof *p);
++    p->kp = kp;
++    p->ki = ki;
++    p->kd = kd;
++    p->duty_max = duty_max;
++    p->ff_loss_per_c = ff_loss_per_c;
++    p->ff_rate_gain = ff_rate_gain;
++}
++
++void aqn_pid_reset(aqn_pid_t *p)
++{
++    p->i_term = 0.0f;
++    p->prev_err = 0.0f;
++    p->has_prev = false;
++}
++
++static float clampf(float v, float lo, float hi)
++{
++    return v < lo ? lo : (v > hi ? hi : v);
++}
++
++float aqn_pid_step(aqn_pid_t *p, float setpoint_c, float meas_c,
++                   float ref_rate_c_per_min, float delta_t_c, float dt_s)
++{
++    if (isnan(setpoint_c) || isnan(meas_c)) {
++        return 0.0f;
++    }
++    const float err = setpoint_c - meas_c;
++    const float p_term = p->kp * err;
++    const float d_term = (p->has_prev && dt_s > 0.0f) ? p->kd * (err - p->prev_err) / dt_s : 0.0f;
++    const float ff = p->ff_rate_gain * ref_rate_c_per_min + p->ff_loss_per_c * delta_t_c;
++
++    /* Integração condicional: não acumula enquanto a saída já está saturada no
++     * mesmo sentido do erro. */
++    const float unsat = p_term + p->i_term + d_term + ff;
++    const bool sat_hi = unsat > p->duty_max && err > 0.0f;
++    const bool sat_lo = unsat < 0.0f && err < 0.0f;
++    if (!sat_hi && !sat_lo) {
++        p->i_term = clampf(p->i_term + p->ki * err * dt_s, 0.0f, p->duty_max);
++    }
++
++    p->prev_err = err;
++    p->has_prev = true;
++    return clampf(p_term + p->i_term + d_term + ff, 0.0f, p->duty_max);
++}
+diff --git a/firmware/components/aquanow_core/src/safety.c b/firmware/components/aquanow_core/src/safety.c
+new file mode 100644
+index 0000000..fa1976f
+--- /dev/null
++++ b/firmware/components/aquanow_core/src/safety.c
+@@ -0,0 +1,63 @@
++#include "aqn_safety.h"
++
++#include <math.h>
++
++#define SENSOR_MIN_C   0.0f
++#define SENSOR_MAX_C  50.0f
++#define REF_HOLD_S    600u      /* acima disso: sem referência, mantém o último setpoint */
++#define REF_SAFE_S  21600u      /* acima disso (6 h): setpoint fixo de segurança */
++
++aqn_safety_out_t aqn_safety_eval(const aqn_safety_in_t *in)
++{
++    aqn_safety_out_t o = { false, 0u };
++    if (in->heater_enabled) {
++        o.flags |= AQN_FLAG_HEATER_ENABLED;
++    }
++
++    const bool temp_ok = in->temp_valid && !isnan(in->temp_c) &&
++                         in->temp_c >= SENSOR_MIN_C && in->temp_c <= SENSOR_MAX_C;
++    if (!temp_ok) {
++        o.flags |= AQN_FLAG_TEMP_SENSOR;
++    }
++    if (in->temp_valid && in->temp_c > in->tmax_c) {
++        o.flags |= AQN_FLAG_OVERTEMP;
++    }
++
++    /* `temp_c <= tmax_c` na forma positiva: um Tmax NaN falha a comparação e
++     * mantém o aquecedor desligado. */
++    o.heater_allowed = in->heater_enabled && in->had_valid_reading && temp_ok &&
++                       in->temp_c <= in->tmax_c;
++    return o;
++}
++
++bool aqn_temp_is_fresh(bool have_reading, uint32_t last_reading_ms, uint32_t now_ms,
++                       uint32_t max_age_ms)
++{
++    return have_reading && (uint32_t)(now_ms - last_reading_ms) <= max_age_ms;
++}
++
++aqn_ref_state_t aqn_ref_state(uint32_t age_s)
++{
++    if (age_s <= REF_HOLD_S) {
++        return AQN_REF_NORMAL;
++    }
++    return age_s <= REF_SAFE_S ? AQN_REF_HOLD : AQN_REF_SAFE;
++}
++
++uint32_t aqn_ref_flags(aqn_ref_state_t st)
++{
++    switch (st) {
++    case AQN_REF_NORMAL: return 0u;
++    case AQN_REF_HOLD:   return AQN_FLAG_NO_REFERENCE;
++    default:             return AQN_FLAG_NO_REFERENCE | AQN_FLAG_CONTINGENCY;
++    }
++}
++
++float aqn_setpoint_select(aqn_ref_state_t st, float live_c, float last_c, float safe_c)
++{
++    switch (st) {
++    case AQN_REF_NORMAL: return live_c;
++    case AQN_REF_HOLD:   return last_c;
++    default:             return safe_c;
++    }
++}
+diff --git a/firmware/components/aquanow_core/src/stats.c b/firmware/components/aquanow_core/src/stats.c
+new file mode 100644
+index 0000000..5747764
+--- /dev/null
++++ b/firmware/components/aquanow_core/src/stats.c
+@@ -0,0 +1,42 @@
++#include "aqn_stats.h"
++
++#include <math.h>
++
++int aqn_stats_trimmed_mean(const float *v, int n, float *out)
++{
++    /* Passagem 1: média e desvio-padrão populacional das amostras válidas. */
++    int valid = 0;
++    double sum = 0.0;
++    for (int i = 0; i < n; i++) {
++        if (!isnan(v[i])) {
++            sum += v[i];
++            valid++;
++        }
++    }
++    if (valid == 0) {
++        *out = NAN;
++        return 0;
++    }
++    const double mean = sum / valid;
++
++    double var = 0.0;
++    for (int i = 0; i < n; i++) {
++        if (!isnan(v[i])) {
++            const double d = v[i] - mean;
++            var += d * d;
++        }
++    }
++    const double limit = 2.0 * sqrt(var / valid);
++
++    /* Passagem 2: média só dos que ficaram dentro de 2σ. */
++    int used = 0;
++    double kept = 0.0;
++    for (int i = 0; i < n; i++) {
++        if (!isnan(v[i]) && fabs(v[i] - mean) <= limit) {
++            kept += v[i];
++            used++;
++        }
++    }
++    *out = (float)(kept / used); /* used >= 1: ao menos 75 % cabem em 2σ (Chebyshev) */
++    return used;
++}
+diff --git a/firmware/components/aquanow_core/src/window.c b/firmware/components/aquanow_core/src/window.c
+new file mode 100644
+index 0000000..e110db7
+--- /dev/null
++++ b/firmware/components/aquanow_core/src/window.c
+@@ -0,0 +1,50 @@
++#include "aqn_window.h"
++
++#include <math.h>
++#include <string.h>
++
++uint32_t aqn_window_on_ms(float duty, uint32_t window_ms, uint32_t min_on_ms)
++{
++    if (isnan(duty) || duty <= 0.0f) {
++        return 0;
++    }
++    if (duty >= 1.0f) {
++        return window_ms;
++    }
++    const uint32_t on = (uint32_t)lroundf(duty * (float)window_ms);
++    if (on < min_on_ms) {
++        return (on * 2u < min_on_ms) ? 0u : min_on_ms;
++    }
++    return on;
++}
++
++void aqn_window_init(aqn_window_t *w, uint32_t window_ms)
++{
++    memset(w, 0, sizeof *w);
++    w->window_ms = window_ms;
++}
++
++void aqn_window_set_on(aqn_window_t *w, uint32_t on_ms)
++{
++    w->next_on_ms = on_ms;
++}
++
++bool aqn_window_level(aqn_window_t *w, uint32_t now_ms, bool allowed)
++{
++    if (w->window_ms == 0) {
++        return false;   /* janela inválida: aquecedor desligado, e sem divisão por zero */
++    }
++    if (!w->started) {
++        w->started = true;
++        w->t0_ms = now_ms;
++        w->on_ms = w->next_on_ms;
++    }
++    uint32_t elapsed = now_ms - w->t0_ms;
++    if (elapsed >= w->window_ms) {
++        /* Nova janela (ou mais de uma, se ficamos sem chamar): realinha t0. */
++        w->t0_ms += (elapsed / w->window_ms) * w->window_ms;
++        w->on_ms = w->next_on_ms;
++        elapsed = now_ms - w->t0_ms;
++    }
++    return allowed && elapsed < w->on_ms;
++}
+diff --git a/firmware/station/CMakeLists.txt b/firmware/station/CMakeLists.txt
+new file mode 100644
+index 0000000..4836328
+--- /dev/null
++++ b/firmware/station/CMakeLists.txt
+@@ -0,0 +1,59 @@
++# Projeto ESP-IDF da estação AquaNow (ESP32-S3).
++cmake_minimum_required(VERSION 3.16)
++
++# ---------------------------------------------------------------------------
++# Versão da imagem (esp_app_desc_t.version, 32 B).
++#
++# Monta "<semver>+g<sha7>[.dirty]" a partir de version.txt (a versão semântica,
++# fonte da verdade) e do git. É essa string que a estação informa no HELLO.
++# Adaptado de ~/flow-ultra/CMakeLists.txt.
++#
++# Precisa vir ANTES de project(): a IDF só deriva PROJECT_VER do git quando o
++# usuário não o definiu.
++# ---------------------------------------------------------------------------
++if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/version.txt")
++    file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/version.txt" AQN_SEMVER LIMIT_COUNT 1)
++    string(STRIP "${AQN_SEMVER}" AQN_SEMVER)
++
++    # SHA curto de 7. Falha de git (árvore exportada sem .git) não quebra o build.
++    execute_process(
++        COMMAND git rev-parse --short=7 HEAD
++        WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
++        OUTPUT_VARIABLE AQN_GIT_SHA
++        OUTPUT_STRIP_TRAILING_WHITESPACE
++        ERROR_QUIET)
++    if(NOT AQN_GIT_SHA)
++        set(AQN_GIT_SHA "0000000")
++    endif()
++
++    # O estado da árvore cobre firmware/ inteiro (o aquanow_core fica fora de
++    # station/). .vscode/ fica de fora: não entra na imagem.
++    execute_process(
++        COMMAND git status --porcelain --untracked-files=no -- .. ":(exclude).vscode"
++        WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
++        OUTPUT_VARIABLE AQN_GIT_DIRTY
++        OUTPUT_STRIP_TRAILING_WHITESPACE
++        ERROR_QUIET)
++    if(AQN_GIT_DIRTY STREQUAL "")
++        set(PROJECT_VER "${AQN_SEMVER}+g${AQN_GIT_SHA}")
++    else()
++        set(PROJECT_VER "${AQN_SEMVER}+g${AQN_GIT_SHA}.dirty")
++    endif()
++
++    # 31 caracteres úteis no esp_app_desc_t.version (32 - NUL). Um semver longo
++    # demais seria truncado em silêncio: trava o build em vez de deixar isso
++    # chegar a campo.
++    string(LENGTH "${PROJECT_VER}" AQN_VER_LEN)
++    if(AQN_VER_LEN GREATER 31)
++        message(FATAL_ERROR
++            "A versão da imagem \"${PROJECT_VER}\" tem ${AQN_VER_LEN} caracteres; "
++            "o máximo em esp_app_desc_t.version é 31. Encurte version.txt.")
++    endif()
++    message(STATUS "AquaNow estação, versão da imagem: ${PROJECT_VER}")
++endif()
++
++# A lógica pura (testada no PC) mora em firmware/components.
++set(EXTRA_COMPONENT_DIRS "${CMAKE_CURRENT_LIST_DIR}/../components")
++
++include($ENV{IDF_PATH}/tools/cmake/project.cmake)
++project(aquanow-station)
+diff --git a/firmware/station/main/CMakeLists.txt b/firmware/station/main/CMakeLists.txt
+new file mode 100644
+index 0000000..69a5b05
+--- /dev/null
++++ b/firmware/station/main/CMakeLists.txt
+@@ -0,0 +1,4 @@
++idf_component_register(
++    SRCS "main.c" "adc_shared.c" "sensors_hw.c" "heater_hw.c" "cfg_store.c" "control_task.c"
++    INCLUDE_DIRS "."
++    REQUIRES aquanow_core esp_app_format esp_adc driver nvs_flash esp_timer)
+diff --git a/firmware/station/main/Kconfig.projbuild b/firmware/station/main/Kconfig.projbuild
+new file mode 100644
+index 0000000..365e454
+--- /dev/null
++++ b/firmware/station/main/Kconfig.projbuild
+@@ -0,0 +1,24 @@
++menu "AquaNow estação"
++
++    config AQN_BENCH_MODE
++        bool "Modo de bancada (a configuração vem deste Kconfig, não da NVS)"
++        default n
++        help
++            Estação tipo C em modo "setpoint fixo" com o aquecedor habilitado, com
++            setpoint e Tmax abaixo, para o ensaio de bancada ser determinístico.
++            Use SOMENTE com um LED ou carga fictícia no AO3400. NUNCA com o
++            aquecedor real nem com tensão de rede.
++
++    config AQN_BENCH_SETPOINT_X10
++        int "Setpoint fixo de bancada (décimos de °C)"
++        depends on AQN_BENCH_MODE
++        range 0 500
++        default 250
++
++    config AQN_BENCH_TMAX_X10
++        int "Tmax de bancada (décimos de °C)"
++        depends on AQN_BENCH_MODE
++        range 0 500
++        default 350
++
++endmenu
+diff --git a/firmware/station/main/adc_shared.c b/firmware/station/main/adc_shared.c
+new file mode 100644
+index 0000000..77e3e03
+--- /dev/null
++++ b/firmware/station/main/adc_shared.c
+@@ -0,0 +1,36 @@
++#include "adc_shared.h"
++
++#include <string.h>
++
++#include "esp_log.h"
++
++static const char *TAG = "adc_shared";
++
++/* Índice 0 = ADC_UNIT_1, índice 1 = ADC_UNIT_2. */
++static adc_oneshot_unit_handle_t s_units[2];
++
++esp_err_t adc_shared_acquire_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *out_handle)
++{
++    if (out_handle == NULL || (unit != ADC_UNIT_1 && unit != ADC_UNIT_2)) {
++        return ESP_ERR_INVALID_ARG;
++    }
++    const int idx = (unit == ADC_UNIT_1) ? 0 : 1;
++
++    if (s_units[idx] != NULL) {
++        *out_handle = s_units[idx];
++        return ESP_OK;
++    }
++
++    adc_oneshot_unit_init_cfg_t init_cfg;
++    memset(&init_cfg, 0, sizeof init_cfg);
++    init_cfg.unit_id = unit;
++
++    const esp_err_t err = adc_oneshot_new_unit(&init_cfg, &s_units[idx]);
++    if (err != ESP_OK) {
++        s_units[idx] = NULL;
++        ESP_LOGE(TAG, "falha ao criar a unidade ADC%d: %s", idx + 1, esp_err_to_name(err));
++        return err;
++    }
++    *out_handle = s_units[idx];
++    return ESP_OK;
++}
+diff --git a/firmware/station/main/adc_shared.h b/firmware/station/main/adc_shared.h
+new file mode 100644
+index 0000000..876979b
+--- /dev/null
++++ b/firmware/station/main/adc_shared.h
+@@ -0,0 +1,23 @@
++#pragma once
++
++#include "esp_adc/adc_oneshot.h"
++#include "esp_err.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* O driver adc_oneshot permite UM handle por unidade ADC: uma segunda chamada a
++ * adc_oneshot_new_unit() para a mesma unidade falha. O pH (GPIO2, ADC1_CH1) e o
++ * NTC (GPIO8, ADC1_CH7) estão ambos no ADC1, então dividem o mesmo handle; cada
++ * canal ainda configura a própria atenuação.
++ *
++ * Padrão adaptado de adc_shared.c do Fish Finder (branch totalmente-funcional).
++ *
++ * Não é thread-safe: chamar só durante a inicialização, antes das tarefas. Depois
++ * disso adc_oneshot_read() usa o lock da própria unidade. */
++esp_err_t adc_shared_acquire_unit(adc_unit_t unit, adc_oneshot_unit_handle_t *out_handle);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/station/main/cfg_store.c b/firmware/station/main/cfg_store.c
+new file mode 100644
+index 0000000..5083e16
+--- /dev/null
++++ b/firmware/station/main/cfg_store.c
+@@ -0,0 +1,43 @@
++#include "cfg_store.h"
++
++#include "nvs.h"
++
++#define CFG_NAMESPACE "aquanow"
++#define CFG_KEY       "aqn_cfg"
++
++esp_err_t cfg_store_load(aqn_cfg_t *out)
++{
++    uint8_t buf[AQN_CFG_BLOB_MAX];
++    size_t len = sizeof buf;
++    nvs_handle_t h;
++
++    esp_err_t err = nvs_open(CFG_NAMESPACE, NVS_READONLY, &h);
++    if (err == ESP_OK) {
++        err = nvs_get_blob(h, CFG_KEY, buf, &len);
++        nvs_close(h);
++    }
++    /* Qualquer erro (namespace ou chave ausente, blob maior que o buffer) vira
++     * "sem blob": aqn_cfg_load_or_default devolve os padrões seguros. */
++    aqn_cfg_load_or_default(err == ESP_OK ? buf : NULL, err == ESP_OK ? len : 0, out);
++    return ESP_OK;
++}
++
++esp_err_t cfg_store_save(const aqn_cfg_t *in)
++{
++    uint8_t buf[AQN_CFG_BLOB_MAX];
++    const size_t len = aqn_cfg_encode(in, buf, sizeof buf);
++    if (len == 0) {
++        return ESP_ERR_NO_MEM;
++    }
++    nvs_handle_t h;
++    esp_err_t err = nvs_open(CFG_NAMESPACE, NVS_READWRITE, &h);
++    if (err != ESP_OK) {
++        return err;
++    }
++    err = nvs_set_blob(h, CFG_KEY, buf, len);
++    if (err == ESP_OK) {
++        err = nvs_commit(h);
++    }
++    nvs_close(h);
++    return err;
++}
+diff --git a/firmware/station/main/cfg_store.h b/firmware/station/main/cfg_store.h
+new file mode 100644
+index 0000000..7e1f792
+--- /dev/null
++++ b/firmware/station/main/cfg_store.h
+@@ -0,0 +1,19 @@
++#pragma once
++
++#include "aqn_cfg.h"
++#include "esp_err.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* Lê a configuração da NVS (blob "aqn_cfg" no namespace "aquanow"). Ausente,
++ * corrompida ou de outra versão: devolve os padrões seguros (aquecedor
++ * desabilitado) e ESP_OK. Exige nvs_flash_init() antes. */
++esp_err_t cfg_store_load(aqn_cfg_t *out);
++
++esp_err_t cfg_store_save(const aqn_cfg_t *in);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/station/main/control_task.c b/firmware/station/main/control_task.c
+new file mode 100644
+index 0000000..af6288d
+--- /dev/null
++++ b/firmware/station/main/control_task.c
+@@ -0,0 +1,172 @@
++#include "control_task.h"
++
++#include <math.h>
++
++#include "aqn_meas.h"
++#include "aqn_ntc.h"
++#include "aqn_ph.h"
++#include "aqn_pid.h"
++#include "aqn_safety.h"
++#include "aqn_window.h"
++#include "esp_log.h"
++#include "esp_timer.h"
++#include "freertos/FreeRTOS.h"
++#include "freertos/task.h"
++#include "heater_hw.h"
++#include "sensors_hw.h"
++
++static const char *TAG = "control";
++
++#define PID_WINDOW_MS  10000u   /* janela do PID e do SSR/MOSFET */
++#define PID_MIN_ON_MS   1000u   /* tempo mínimo ligado */
++#define PUBLISH_EVERY_MS 100u
++
++static aqn_cfg_t s_cfg;
++static aqn_state_t s_state;
++static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
++
++static uint32_t now_ms(void)
++{
++    return (uint32_t)(esp_timer_get_time() / 1000);   /* dá a volta aos 49,7 dias: só subtração sem sinal */
++}
++
++static void publish(const aqn_state_t *st)
++{
++    portENTER_CRITICAL(&s_mux);
++    s_state = *st;
++    portEXIT_CRITICAL(&s_mux);
++}
++
++aqn_state_t control_task_get_state(void)
++{
++    aqn_state_t st;
++    portENTER_CRITICAL(&s_mux);
++    st = s_state;
++    portEXIT_CRITICAL(&s_mux);
++    return st;
++}
++
++static void control_loop(void *arg)
++{
++    (void)arg;
++    const aqn_cfg_t cfg = s_cfg;
++
++    aqn_meas_t meas;
++    const aqn_meas_cfg_t mcfg = aqn_meas_cfg_default();
++    aqn_meas_init(&meas, &mcfg, sensors_hw_meas());   /* NTC desenergizado antes de tudo */
++
++    aqn_pid_t pid;
++    aqn_pid_init(&pid, cfg.pid_kp, cfg.pid_ki, cfg.pid_kd, 1.0f, 0.0f, 0.0f);
++    aqn_window_t win;
++    aqn_window_init(&win, PID_WINDOW_MS);
++
++    /* Fase 1: só "setpoint fixo" controla o aquecedor, e só numa estação tipo C. */
++    const bool control_active = (cfg.type == AQN_TYPE_C) && (cfg.mode == AQN_MODE_FIXED);
++    const float setpoint_c = (float)cfg.fixed_setpoint_x10 / 10.0f;
++    const float tmax_c = (float)cfg.tmax_x10 / 10.0f;
++
++    float temp_c = NAN;
++    bool temp_last_ok = false;       /* a última leitura entregue era válida */
++    bool have_temp = false;          /* já chegou algum evento de temperatura */
++    uint32_t temp_at = 0;            /* instante do último evento de temperatura */
++    bool had_valid = false;          /* boot seguro: houve leitura válida desde o boot */
++    float ph = NAN;
++    bool ph_ok = false, ph_seen = false;
++
++    float duty = 0.0f;
++    bool pid_ran = false, heater_on = false;
++    uint32_t last_pid_ms = 0, last_pub_ms = 0;
++    aqn_state_t st = { NAN, false, NAN, false, setpoint_c, 0.0f, false, 0u };
++
++    for (;;) {
++        const uint32_t now = now_ms();
++        bool changed = false;
++
++        const aqn_meas_out_t ev = aqn_meas_step(&meas, now);
++        if (ev.ev == AQN_MEAS_EV_TEMP) {
++            const float t = ev.valid ? aqn_ntc_raw_to_celsius(ev.mean_counts, &cfg.ntc) : NAN;
++            if (isnan(t)) {
++                temp_last_ok = false;          /* NTC aberto, em curto ou ADC falhou: inválida já */
++            } else {
++                temp_c = t;
++                temp_last_ok = true;
++                had_valid = true;
++            }
++            have_temp = true;
++            temp_at = now;
++            changed = true;
++        } else if (ev.ev == AQN_MEAS_EV_PH) {
++            float volts = 0.0f;
++            ph = NAN;
++            ph_ok = false;
++            ph_seen = true;
++            if (ev.valid && sensors_hw_ph_volts(ev.mean_counts, &volts)) {
++                const float comp_c = temp_last_ok ? temp_c : cfg.ph.t_cal_c;
++                ph = aqn_ph_from_volts(volts, comp_c, &cfg.ph);
++                ph_ok = !isnan(ph);
++            }
++            changed = true;
++        }
++
++        /* Uma medição travada não mantém o aquecedor ligado com a última temperatura. */
++        const bool temp_valid = temp_last_ok &&
++                                aqn_temp_is_fresh(have_temp, temp_at, now, AQN_TEMP_MAX_AGE_MS);
++
++        if (!temp_valid) {
++            duty = 0.0f;
++            aqn_pid_reset(&pid);
++            aqn_window_set_on(&win, 0);
++            pid_ran = false;
++        } else if (control_active && (!pid_ran || (uint32_t)(now - last_pid_ms) >= PID_WINDOW_MS)) {
++            /* O PID roda a cada janela; o tempo ligado calculado vale a partir da
++             * próxima (latência de uma janela, desprezível frente à inércia térmica). */
++            duty = aqn_pid_step(&pid, setpoint_c, temp_c, 0.0f, 0.0f, (float)PID_WINDOW_MS / 1000.0f);
++            aqn_window_set_on(&win, aqn_window_on_ms(duty, PID_WINDOW_MS, PID_MIN_ON_MS));
++            last_pid_ms = now;
++            pid_ran = true;
++        }
++
++        /* Intertravamentos a CADA passo de 1 ms: nenhuma condição espera a janela. */
++        const aqn_safety_in_t sin = {
++            .temp_valid = temp_valid,
++            .temp_c = temp_c,
++            .tmax_c = tmax_c,
++            .heater_enabled = control_active && cfg.heater_enabled,
++            .had_valid_reading = had_valid,
++        };
++        const aqn_safety_out_t so = aqn_safety_eval(&sin);
++        const bool level = aqn_window_level(&win, now, so.heater_allowed);
++        if (level != heater_on) {
++            heater_hw_set(level);
++            heater_on = level;
++            changed = true;
++        }
++
++        if (changed || (uint32_t)(now - last_pub_ms) >= PUBLISH_EVERY_MS) {
++            st.temp_c = temp_c;
++            st.temp_valid = temp_valid;
++            st.ph = ph;
++            st.ph_valid = ph_ok;
++            st.setpoint_c = setpoint_c;
++            st.duty = duty;
++            st.heater_on = heater_on;
++            st.flags = so.flags | ((ph_seen && !ph_ok) ? AQN_FLAG_PH_SENSOR : 0u);
++            publish(&st);
++            last_pub_ms = now;
++            if (ev.ev == AQN_MEAS_EV_TEMP) {
++                ESP_LOGI(TAG, "T=%.2f (%s) pH=%.2f sp=%.1f duty=%.2f aq=%d flags=0x%lx",
++                         (double)temp_c, temp_valid ? "ok" : "INVALIDA", (double)ph,
++                         (double)setpoint_c, (double)duty, heater_on ? 1 : 0,
++                         (unsigned long)st.flags);
++            }
++        }
++
++        vTaskDelay(1);   /* tick de 1 ms (CONFIG_FREERTOS_HZ=1000) */
++    }
++}
++
++void control_task_start(const aqn_cfg_t *cfg)
++{
++    s_cfg = *cfg;
++    xTaskCreate(control_loop, "control", 4096, NULL, 5, NULL);
++}
+diff --git a/firmware/station/main/control_task.h b/firmware/station/main/control_task.h
+new file mode 100644
+index 0000000..f9d344b
+--- /dev/null
++++ b/firmware/station/main/control_task.h
+@@ -0,0 +1,33 @@
++#pragma once
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#include "aqn_cfg.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef struct {
++    float temp_c;
++    bool temp_valid;
++    float ph;
++    bool ph_valid;
++    float setpoint_c;
++    float duty;          /* 0..1, calculado pelo PID no início da última janela */
++    bool heater_on;      /* nível atual do GPIO7 */
++    uint32_t flags;      /* AQN_FLAG_* de aqn_safety.h */
++} aqn_state_t;
++
++/* Cria a tarefa de controle (passo de 1 ms): medição exclusiva pH ↔ temperatura,
++ * PID por janela de 10 s e intertravamentos. Nesta fase só os modos "desligado"
++ * e "setpoint fixo" controlam o aquecedor; os modos ΔT dependem do beacon (Fase 2)
++ * e ficam com o aquecedor desligado. cfg é copiada. */
++void control_task_start(const aqn_cfg_t *cfg);
++
++aqn_state_t control_task_get_state(void);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/station/main/heater_hw.c b/firmware/station/main/heater_hw.c
+new file mode 100644
+index 0000000..6f3eef9
+--- /dev/null
++++ b/firmware/station/main/heater_hw.c
+@@ -0,0 +1,24 @@
++#include "heater_hw.h"
++
++#include "aqn_board.h"
++#include "driver/gpio.h"
++
++void heater_hw_init_safe(void)
++{
++    /* Registrador em baixo ANTES de o pino virar saída: sem pulso espúrio. */
++    gpio_set_level(AQN_PIN_HEATER, 0);
++    const gpio_config_t io = {
++        .pin_bit_mask = 1ULL << AQN_PIN_HEATER,
++        .mode = GPIO_MODE_OUTPUT,
++        .pull_up_en = GPIO_PULLUP_DISABLE,
++        .pull_down_en = GPIO_PULLDOWN_DISABLE,
++        .intr_type = GPIO_INTR_DISABLE,
++    };
++    gpio_config(&io);
++    gpio_set_level(AQN_PIN_HEATER, 0);
++}
++
++void heater_hw_set(bool on)
++{
++    gpio_set_level(AQN_PIN_HEATER, on ? 1 : 0);
++}
+diff --git a/firmware/station/main/heater_hw.h b/firmware/station/main/heater_hw.h
+new file mode 100644
+index 0000000..025c7e1
+--- /dev/null
++++ b/firmware/station/main/heater_hw.h
+@@ -0,0 +1,19 @@
++#pragma once
++
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* GPIO7 ("AQC", gate do AO3400) como saída já em nível BAIXO. Tem que ser a
++ * PRIMEIRA ação de app_main, antes da NVS e de qualquer outra inicialização.
++ * Antes desta chamada o pino flutua (reset e bootloader): o pull-down no gate
++ * precisa existir no hardware (pendência em docs/pendencias.md). */
++void heater_hw_init_safe(void);
++
++void heater_hw_set(bool on);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/station/main/main.c b/firmware/station/main/main.c
+new file mode 100644
+index 0000000..dea8037
+--- /dev/null
++++ b/firmware/station/main/main.c
+@@ -0,0 +1,50 @@
++#include "aqn_board.h"
++#include "aqn_cfg.h"
++#include "cfg_store.h"
++#include "control_task.h"
++#include "esp_app_desc.h"
++#include "esp_log.h"
++#include "heater_hw.h"
++#include "nvs_flash.h"
++#include "sensors_hw.h"
++
++static const char *TAG = "aquanow";
++
++void app_main(void)
++{
++    /* PRIMEIRA ação: o aquecedor em nível baixo, antes da NVS e de qualquer outra
++     * inicialização (o boot seguro depende disso). */
++    heater_hw_init_safe();
++
++    ESP_LOGI(TAG, "AquaNow estação %s", esp_app_get_description()->version);
++
++    esp_err_t err = nvs_flash_init();
++    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
++        nvs_flash_erase();
++        err = nvs_flash_init();
++    }
++    if (err != ESP_OK) {
++        ESP_LOGE(TAG, "NVS indisponível (%s): sigo com os padrões seguros", esp_err_to_name(err));
++    }
++
++    aqn_cfg_t cfg;
++#if CONFIG_AQN_BENCH_MODE
++    cfg = aqn_cfg_default();
++    cfg.type = AQN_TYPE_C;
++    cfg.mode = AQN_MODE_FIXED;
++    cfg.heater_enabled = 1;
++    cfg.fixed_setpoint_x10 = CONFIG_AQN_BENCH_SETPOINT_X10;
++    cfg.tmax_x10 = CONFIG_AQN_BENCH_TMAX_X10;
++    ESP_LOGW(TAG, "MODO DE BANCADA: setpoint %.1f °C, Tmax %.1f °C (use só LED ou carga fictícia)",
++             cfg.fixed_setpoint_x10 / 10.0, cfg.tmax_x10 / 10.0);
++#else
++    cfg_store_load(&cfg);   /* ausente ou corrompida: padrões seguros, aquecedor desabilitado */
++#endif
++
++    if (sensors_hw_init() != ESP_OK) {
++        ESP_LOGE(TAG, "falha ao iniciar os sensores: sem medição o aquecedor fica desligado");
++        return;   /* GPIO7 já está em nível baixo */
++    }
++
++    control_task_start(&cfg);
++}
+diff --git a/firmware/station/main/sensors_hw.c b/firmware/station/main/sensors_hw.c
+new file mode 100644
+index 0000000..6f06469
+--- /dev/null
++++ b/firmware/station/main/sensors_hw.c
+@@ -0,0 +1,129 @@
++#include "sensors_hw.h"
++
++#include <math.h>
++
++#include "adc_shared.h"
++#include "aqn_board.h"
++#include "driver/gpio.h"
++#include "esp_adc/adc_cali.h"
++#include "esp_adc/adc_cali_scheme.h"
++#include "esp_adc/adc_oneshot.h"
++#include "esp_log.h"
++
++static const char *TAG = "sensors_hw";
++
++#define AQN_ADC_UNIT   ADC_UNIT_1
++#define AQN_ADC_ATTEN  ADC_ATTEN_DB_12
++#define AQN_ADC_WIDTH  ADC_BITWIDTH_12
++#define AQN_ADC_MAXRAW 4095
++
++static adc_oneshot_unit_handle_t s_adc;
++static adc_cali_handle_t s_cali_ph;
++static bool s_cali_ph_ok;
++
++static void cb_temp_power(bool on, void *ctx)
++{
++    (void)ctx;
++    gpio_set_level(AQN_PIN_TEMP_POWER, on ? 1 : 0);
++}
++
++static bool read_raw(int channel, float *counts)
++{
++    int raw = 0;
++    if (s_adc == NULL || adc_oneshot_read(s_adc, (adc_channel_t)channel, &raw) != ESP_OK) {
++        return false;
++    }
++    *counts = (float)raw;
++    return true;
++}
++
++static bool cb_read_ph(float *counts, void *ctx)
++{
++    (void)ctx;
++    return read_raw(AQN_ADC1_CH_PH, counts);
++}
++
++static bool cb_read_temp(float *counts, void *ctx)
++{
++    (void)ctx;
++    return read_raw(AQN_ADC1_CH_TEMP, counts);
++}
++
++static const aqn_meas_hw_t s_meas_hw = {
++    .temp_power = cb_temp_power,
++    .read_ph_raw = cb_read_ph,
++    .read_temp_raw = cb_read_temp,
++    .ctx = NULL,
++};
++
++const aqn_meas_hw_t *sensors_hw_meas(void)
++{
++    return &s_meas_hw;
++}
++
++esp_err_t sensors_hw_init(void)
++{
++    /* GPIO19 é o D- da USB nativa do S3: gpio_config o assume como GPIO e
++     * desliga o pad USB (o console fica na UART0). NTC desenergizado desde o
++     * primeiro instante: registrador em baixo antes de virar saída. */
++    gpio_set_level(AQN_PIN_TEMP_POWER, 0);
++    const gpio_config_t io = {
++        .pin_bit_mask = 1ULL << AQN_PIN_TEMP_POWER,
++        .mode = GPIO_MODE_OUTPUT,
++        .pull_up_en = GPIO_PULLUP_DISABLE,
++        .pull_down_en = GPIO_PULLDOWN_DISABLE,
++        .intr_type = GPIO_INTR_DISABLE,
++    };
++    esp_err_t err = gpio_config(&io);
++    if (err != ESP_OK) {
++        return err;
++    }
++    gpio_set_level(AQN_PIN_TEMP_POWER, 0);
++
++    err = adc_shared_acquire_unit(AQN_ADC_UNIT, &s_adc);
++    if (err != ESP_OK) {
++        return err;
++    }
++
++    const adc_oneshot_chan_cfg_t chan_cfg = {
++        .atten = AQN_ADC_ATTEN,
++        .bitwidth = AQN_ADC_WIDTH,
++    };
++    err = adc_oneshot_config_channel(s_adc, (adc_channel_t)AQN_ADC1_CH_PH, &chan_cfg);
++    if (err != ESP_OK) {
++        return err;
++    }
++    err = adc_oneshot_config_channel(s_adc, (adc_channel_t)AQN_ADC1_CH_TEMP, &chan_cfg);
++    if (err != ESP_OK) {
++        return err;
++    }
++
++    const adc_cali_curve_fitting_config_t cali_cfg = {
++        .unit_id = AQN_ADC_UNIT,
++        .chan = (adc_channel_t)AQN_ADC1_CH_PH,
++        .atten = AQN_ADC_ATTEN,
++        .bitwidth = AQN_ADC_WIDTH,
++    };
++    s_cali_ph_ok = (adc_cali_create_scheme_curve_fitting(&cali_cfg, &s_cali_ph) == ESP_OK);
++    if (!s_cali_ph_ok) {
++        ESP_LOGW(TAG, "sem calibração de fábrica do ADC: o pH ficará inválido (flag 3)");
++    }
++    return ESP_OK;
++}
++
++bool sensors_hw_ph_volts(float counts, float *volts)
++{
++    if (!s_cali_ph_ok || isnan(counts) || counts < 0.0f || counts > (float)AQN_ADC_MAXRAW) {
++        return false;
++    }
++    const int lo = (int)floorf(counts);
++    const int hi = lo < AQN_ADC_MAXRAW ? lo + 1 : lo;
++    int mv_lo = 0, mv_hi = 0;
++    if (adc_cali_raw_to_voltage(s_cali_ph, lo, &mv_lo) != ESP_OK ||
++        adc_cali_raw_to_voltage(s_cali_ph, hi, &mv_hi) != ESP_OK) {
++        return false;
++    }
++    const float frac = counts - (float)lo;
++    *volts = ((float)mv_lo + frac * (float)(mv_hi - mv_lo)) / 1000.0f;
++    return true;
++}
+diff --git a/firmware/station/main/sensors_hw.h b/firmware/station/main/sensors_hw.h
+new file mode 100644
+index 0000000..e908f29
+--- /dev/null
++++ b/firmware/station/main/sensors_hw.h
+@@ -0,0 +1,28 @@
++#pragma once
++
++#include <stdbool.h>
++
++#include "aqn_meas.h"
++#include "esp_err.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/* GPIO19 (alimentação do NTC) como saída em nível BAIXO; ADC1 canais 1 (pH) e 7
++ * (NTC), 12 bits, 12 dB. Chamar uma vez, depois de heater_hw_init_safe(). */
++esp_err_t sensors_hw_init(void);
++
++/* Callbacks para aqn_meas_init: temp_power aciona o GPIO19 e cada leitura é UMA
++ * amostra bruta do ADC (0 a 4095). */
++const aqn_meas_hw_t *sensors_hw_meas(void);
++
++/* Contagem média do pH em volts, pela calibração de fábrica do ADC (curve
++ * fitting), interpolando entre contagens inteiras. Devolve false se o chip não
++ * tem calibração de fábrica ou a contagem é inválida: a estação então marca
++ * falha de pH (flag 3). */
++bool sensors_hw_ph_volts(float counts, float *volts);
++
++#ifdef __cplusplus
++}
++#endif
+diff --git a/firmware/station/sdkconfig.defaults b/firmware/station/sdkconfig.defaults
+new file mode 100644
+index 0000000..56207ca
+--- /dev/null
++++ b/firmware/station/sdkconfig.defaults
+@@ -0,0 +1,13 @@
++# Alvo e console (UART0, GPIO43/44; a USB nativa não é usada porque o GPIO19 é saída)
++CONFIG_IDF_TARGET="esp32s3"
++CONFIG_ESP_CONSOLE_UART_DEFAULT=y
++
++# Tick de 1 ms: o intervalo de 5 ms entre amostras do ADC exige essa resolução
++CONFIG_FREERTOS_HZ=1000
++
++# Supervisão: watchdog das tarefas com reinício, e detector de brownout
++CONFIG_ESP_TASK_WDT_EN=y
++CONFIG_ESP_TASK_WDT_PANIC=y
++CONFIG_ESP_BROWNOUT_DET=y
++
++# Tamanho de flash e partições ficam para a Fase 4 (OTA)
+diff --git a/firmware/station/sdkconfig.defaults.bench b/firmware/station/sdkconfig.defaults.bench
+new file mode 100644
+index 0000000..f16f22e
+--- /dev/null
++++ b/firmware/station/sdkconfig.defaults.bench
+@@ -0,0 +1,4 @@
++# Sobreposição para o ensaio de bancada. Compilar em diretório e sdkconfig
++# separados (ver firmware/README.md): o SDKCONFIG_DEFAULTS só vale quando ainda
++# não existe um sdkconfig.
++CONFIG_AQN_BENCH_MODE=y
+diff --git a/firmware/station/version.txt b/firmware/station/version.txt
+new file mode 100644
+index 0000000..6e8bf73
+--- /dev/null
++++ b/firmware/station/version.txt
+@@ -0,0 +1 @@
++0.1.0
+diff --git a/firmware/tests/host/check.h b/firmware/tests/host/check.h
+new file mode 100644
+index 0000000..f629ee1
+--- /dev/null
++++ b/firmware/tests/host/check.h
+@@ -0,0 +1,18 @@
++#pragma once
++/* Macros mínimas de teste de host (sem framework). Cada teste é um main() que
++ * termina com `return g_fail != 0;`. */
++#include <math.h>
++#include <stdio.h>
++
++static int g_fail = 0;
++
++#define CHECK(cond)                                                          \
++    do {                                                                     \
++        if (!(cond)) {                                                       \
++            printf("  FALHOU %s:%d: %s\n", __FILE__, __LINE__, #cond);       \
++            g_fail++;                                                        \
++        }                                                                    \
++    } while (0)
++
++/* |a - b| <= tol; com NaN em qualquer lado a comparação falha. */
++#define CHECK_NEAR(a, b, tol) CHECK(fabsf((float)(a) - (float)(b)) <= (float)(tol))
+diff --git a/firmware/tests/host/run.sh b/firmware/tests/host/run.sh
+new file mode 100755
+index 0000000..5f9468f
+--- /dev/null
++++ b/firmware/tests/host/run.sh
+@@ -0,0 +1,33 @@
++#!/bin/sh
++# Testes de host do firmware da estação: compilam com `cc`, sem placa e sem
++# ESP-IDF, o código real de components/aquanow_core.
++#
++# Cada test_*.c vira um executável ligado a todos os src/*.c do componente.
++# Erro de compilação conta como falha. Sai com código 1 se algum teste falhar.
++#
++# Uso: firmware/tests/host/run.sh
++set -u
++HERE=$(cd "$(dirname "$0")" && pwd)
++CORE="$HERE/../../components/aquanow_core"
++OUT="${TMPDIR:-/tmp}/aquanow-hosttest"
++CC="${CC:-cc}"
++FLAGS="-std=c11 -Wall -Wextra -Werror -O2"
++mkdir -p "$OUT"
++
++# Sem fontes ainda (componente só de cabeçalho), o glob vazio não pode quebrar.
++SRCS=$(ls "$CORE"/src/*.c 2>/dev/null || true)
++
++fail=0
++for t in "$HERE"/test_*.c; do
++    name=$(basename "$t" .c)
++    # shellcheck disable=SC2086
++    if $CC $FLAGS -I"$CORE/include" -I"$HERE" "$t" $SRCS -lm -o "$OUT/$name" 2>"$OUT/$name.log" \
++        && "$OUT/$name" >"$OUT/$name.out" 2>&1; then
++        echo "PASS $name"
++    else
++        echo "FALHA $name"
++        cat "$OUT/$name.log" "$OUT/$name.out" 2>/dev/null | head -20
++        fail=1
++    fi
++done
++exit $fail
+diff --git a/firmware/tests/host/test_board.c b/firmware/tests/host/test_board.c
+new file mode 100644
+index 0000000..5075c00
+--- /dev/null
++++ b/firmware/tests/host/test_board.c
+@@ -0,0 +1,13 @@
++#include "aqn_board.h"
++#include "check.h"
++
++int main(void) {
++    CHECK(AQN_PIN_PH_ADC == 2);      CHECK(AQN_PIN_TEMP_ADC == 8);
++    CHECK(AQN_PIN_TEMP_POWER == 19); CHECK(AQN_PIN_HEATER == 7);
++    CHECK(AQN_PIN_RS485_DIR == 9);   CHECK(AQN_PIN_RS485_TX == 10);
++    CHECK(AQN_PIN_RS485_RX == 11);   CHECK(AQN_PIN_UART0_TX == 43);
++    CHECK(AQN_PIN_UART0_RX == 44);   CHECK(AQN_PIN_BOOT == 0);
++    CHECK(AQN_ADC1_CH_PH == AQN_PIN_PH_ADC - 1);     /* GPIO1..10 = ADC1_CH0..9 */
++    CHECK(AQN_ADC1_CH_TEMP == AQN_PIN_TEMP_ADC - 1);
++    return g_fail != 0;
++}
+diff --git a/firmware/tests/host/test_cfg.c b/firmware/tests/host/test_cfg.c
+new file mode 100644
+index 0000000..5b9fa01
+--- /dev/null
++++ b/firmware/tests/host/test_cfg.c
+@@ -0,0 +1,65 @@
++#include "aqn_cfg.h"
++#include "check.h"
++
++#include <stdint.h>
++#include <string.h>
++
++int main(void) {
++    /* CRC-32 IEEE: vetor de verificação padrão */
++    CHECK(aqn_crc32("123456789", 9) == 0xCBF43926u);
++
++    aqn_cfg_t d = aqn_cfg_default();
++    CHECK(d.heater_enabled == 0 && d.mode == AQN_MODE_OFF);
++    CHECK(d.tmax_x10 == 350 && d.delta_t_x10 == 30);
++    CHECK(d.fixed_setpoint_x10 == 250 && d.safe_setpoint_x10 == 200);
++
++    uint8_t buf[AQN_CFG_BLOB_MAX];
++    const size_t n = aqn_cfg_encode(&d, buf, sizeof buf);
++    CHECK(n > 0 && n <= AQN_CFG_BLOB_MAX);
++
++    aqn_cfg_t out;
++    CHECK(aqn_cfg_decode(buf, n, &out) == AQN_CFG_OK);
++    CHECK(memcmp(&out, &d, sizeof d) == 0);
++
++    CHECK(aqn_cfg_encode(&d, buf, 8) == 0);                       /* buffer pequeno demais */
++    CHECK(aqn_cfg_decode(buf, n - 1, &out) == AQN_CFG_ERR_SIZE);
++
++    buf[10] ^= 0x01;
++    CHECK(aqn_cfg_decode(buf, n, &out) == AQN_CFG_ERR_CRC);
++    buf[10] ^= 0x01;
++
++    buf[2] = 99;                                  /* versão errada, com CRC válido */
++    uint32_t crc = aqn_crc32(buf, n - 4);
++    memcpy(buf + n - 4, &crc, 4);
++    CHECK(aqn_cfg_decode(buf, n, &out) == AQN_CFG_ERR_VERSION);
++
++    /* blob corrompido: cai nos padrões seguros, nunca no valor corrompido */
++    aqn_cfg_t x = aqn_cfg_default();
++    x.heater_enabled = 1;
++    x.tmax_x10 = 400;
++    const size_t nx = aqn_cfg_encode(&x, buf, sizeof buf);
++    buf[10] ^= 0x01;
++    out = x;                                  /* valores NÃO padrão: a falha tem que sobrescrevê-los */
++    CHECK(!aqn_cfg_load_or_default(buf, nx, &out));
++    CHECK(out.heater_enabled == 0 && out.tmax_x10 == 350);
++    out = x;
++    CHECK(!aqn_cfg_load_or_default(NULL, 0, &out));               /* NVS vazia */
++    CHECK(out.heater_enabled == 0 && out.tmax_x10 == 350);
++    buf[10] ^= 0x01;
++    CHECK(aqn_cfg_load_or_default(buf, nx, &out));                /* íntegro: carrega o valor salvo */
++    CHECK(out.heater_enabled == 1 && out.tmax_x10 == 400);
++
++    /* ΔT: de 0 a 6 °C em passos de 0,1 °C */
++    aqn_cfg_t c = aqn_cfg_default();
++    CHECK(aqn_cfg_set_delta_t(&c, 3.0f) && c.delta_t_x10 == 30);
++    CHECK(aqn_cfg_set_delta_t(&c, 0.0f) && c.delta_t_x10 == 0);
++    CHECK(aqn_cfg_set_delta_t(&c, 6.0f) && c.delta_t_x10 == 60);
++    CHECK(aqn_cfg_set_delta_t(&c, 0.1f) && c.delta_t_x10 == 1);
++    CHECK(!aqn_cfg_set_delta_t(&c, 6.1f) && c.delta_t_x10 == 1);
++    CHECK(!aqn_cfg_set_delta_t(&c, -0.1f));
++    CHECK(!aqn_cfg_set_delta_t(&c, 3.04f));
++    CHECK(!aqn_cfg_set_delta_t(&c, NAN));
++    CHECK(c.delta_t_x10 == 1);                                    /* rejeição não altera nada */
++
++    return g_fail != 0;
++}
+diff --git a/firmware/tests/host/test_meas.c b/firmware/tests/host/test_meas.c
+new file mode 100644
+index 0000000..463d969
+--- /dev/null
++++ b/firmware/tests/host/test_meas.c
+@@ -0,0 +1,215 @@
++#include "aqn_meas.h"
++#include "check.h"
++
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++
++/* Hardware falso: registra o nível do GPIO19 (power) em cada leitura e o tempo
++ * decorrido desde a última troca de nível. */
++typedef struct {
++    bool power;
++    uint32_t now;
++    uint32_t t_off, t_on;                 /* instante da última troca de nível */
++    int ph_reads, temp_reads;
++    int ph_reads_power_on, temp_reads_power_off;
++    uint32_t min_ph_elapsed, min_temp_elapsed;
++    uint32_t last_ph_at, last_temp_at;    /* instante da leitura anterior do mesmo tipo */
++    bool have_ph, have_temp;
++    uint32_t min_ph_gap, min_temp_gap;    /* menor intervalo entre leituras consecutivas */
++    bool temp_adc_fails;
++    bool first_power_event_logged;
++    bool first_power_level;
++} fake_t;
++
++static void f_power(bool on, void *ctx) {
++    fake_t *f = ctx;
++    if (!f->first_power_event_logged) {
++        f->first_power_event_logged = true;
++        f->first_power_level = on;
++    }
++    f->power = on;
++    if (on) f->t_on = f->now; else f->t_off = f->now;
++}
++
++static bool f_ph(float *counts, void *ctx) {
++    fake_t *f = ctx;
++    f->ph_reads++;
++    if (f->power) f->ph_reads_power_on++;
++    const uint32_t el = f->now - f->t_off;
++    if (el < f->min_ph_elapsed) f->min_ph_elapsed = el;
++    if (f->have_ph && (uint32_t)(f->now - f->last_ph_at) < f->min_ph_gap) {
++        f->min_ph_gap = f->now - f->last_ph_at;
++    }
++    f->have_ph = true;
++    f->last_ph_at = f->now;
++    *counts = 1800.0f;
++    return true;
++}
++
++static bool f_temp(float *counts, void *ctx) {
++    fake_t *f = ctx;
++    f->temp_reads++;
++    if (!f->power) f->temp_reads_power_off++;
++    const uint32_t el = f->now - f->t_on;
++    if (el < f->min_temp_elapsed) f->min_temp_elapsed = el;
++    if (f->have_temp && (uint32_t)(f->now - f->last_temp_at) < f->min_temp_gap) {
++        f->min_temp_gap = f->now - f->last_temp_at;
++    }
++    f->have_temp = true;
++    f->last_temp_at = f->now;
++    if (f->temp_adc_fails) return false;
++    *counts = 1818.4f;
++    return true;
++}
++
++typedef struct {
++    aqn_meas_out_t first_ph, first_temp;
++    bool got_ph, got_temp;
++    int ph_outs, temp_outs;
++    int ph_outs_after_first_temp;
++    bool power_on_at_temp_event;      /* NTC ainda energizado quando o evento TEMP saiu */
++    bool have_ph_out, have_gap;
++    uint32_t last_ph_out_t;
++    uint32_t min_ph_out_gap;          /* menor intervalo entre dois eventos PH seguidos */
++} run_t;
++
++static aqn_meas_cfg_t test_cfg(void) {
++    aqn_meas_cfg_t c = aqn_meas_cfg_default();
++    c.ph_settle_ms = 200;
++    c.temp_settle_ms = 100;
++    return c;
++}
++
++static aqn_meas_hw_t hw_of(fake_t *f) {
++    aqn_meas_hw_t hw = { f_power, f_ph, f_temp, f };
++    return hw;
++}
++
++static void fake_reset(fake_t *f, uint32_t now) {
++    memset(f, 0, sizeof *f);
++    f->min_ph_elapsed = UINT32_MAX;
++    f->min_temp_elapsed = UINT32_MAX;
++    f->min_ph_gap = UINT32_MAX;
++    f->min_temp_gap = UINT32_MAX;
++    f->now = now;
++}
++
++/* Passos de 1 ms a partir de t0 (o contador sem sinal dá a volta sozinho). */
++static void run_steps(aqn_meas_t *m, fake_t *f, uint32_t t0, uint32_t steps, run_t *r) {
++    for (uint32_t i = 0; i < steps; i++) {
++        const uint32_t t = t0 + i;
++        f->now = t;
++        const aqn_meas_out_t o = aqn_meas_step(m, t);
++        if (o.ev == AQN_MEAS_EV_PH) {
++            if (!r->got_ph) { r->first_ph = o; r->got_ph = true; }
++            r->ph_outs++;
++            if (r->got_temp) r->ph_outs_after_first_temp++;
++            if (r->have_ph_out) {
++                const uint32_t gap = t - r->last_ph_out_t;
++                if (!r->have_gap || gap < r->min_ph_out_gap) { r->min_ph_out_gap = gap; r->have_gap = true; }
++            }
++            r->have_ph_out = true;
++            r->last_ph_out_t = t;
++        } else if (o.ev == AQN_MEAS_EV_TEMP) {
++            if (!r->got_temp) { r->first_temp = o; r->got_temp = true; }
++            r->temp_outs++;
++            if (f->power) r->power_on_at_temp_event = true;
++        }
++    }
++}
++
++int main(void) {
++    /* test_defaults */
++    const aqn_meas_cfg_t d = aqn_meas_cfg_default();
++    CHECK(d.ph_samples == 32 && d.temp_samples == 20 && d.sample_gap_ms == 5);
++    CHECK(d.ph_settle_ms == 200 && d.temp_settle_ms == 100 && d.idle_ms == 1000);
++
++    /* test_init_powers_off_first */
++    {
++        fake_t f; fake_reset(&f, 0);
++        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of(&f);
++        aqn_meas_init(&m, &c, &hw);
++        CHECK(f.first_power_event_logged && f.first_power_level == false);
++    }
++
++    /* test_never_both_active, test_sample_counts, test_settling_respected */
++    {
++        fake_t f; fake_reset(&f, 0);
++        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of(&f);
++        aqn_meas_init(&m, &c, &hw);
++        run_t r; memset(&r, 0, sizeof r);
++        run_steps(&m, &f, 0, 20000, &r);
++
++        CHECK(f.ph_reads > 0 && f.temp_reads > 0);
++        CHECK(f.ph_reads_power_on == 0);      /* pH nunca com o NTC energizado */
++        CHECK(f.temp_reads_power_off == 0);   /* temperatura só com o NTC energizado */
++
++        CHECK(r.got_ph && r.got_temp);
++        CHECK(r.first_ph.requested == 32 && r.first_ph.used == 32 && r.first_ph.valid);
++        CHECK(r.first_temp.requested == 20 && r.first_temp.used == 20 && r.first_temp.valid);
++        CHECK_NEAR(r.first_ph.mean_counts, 1800.0f, 1e-3f);
++        CHECK_NEAR(r.first_temp.mean_counts, 1818.4f, 1e-3f);
++
++        CHECK(f.min_ph_elapsed >= 200);       /* assentamento depois de desligar o NTC */
++        CHECK(f.min_temp_elapsed >= 100);     /* assentamento depois de ligar o NTC */
++        CHECK(r.ph_outs >= 5 && r.temp_outs >= 5);
++        CHECK(!r.power_on_at_temp_event);     /* temp_power(false) vem antes do evento TEMP */
++        CHECK(r.have_gap && r.min_ph_out_gap >= 1000);   /* a pausa (idle_ms) entre ciclos existe */
++    }
++
++    /* test_adc_failure_invalid: todas as leituras de temperatura falham */
++    {
++        fake_t f; fake_reset(&f, 0); f.temp_adc_fails = true;
++        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of(&f);
++        aqn_meas_init(&m, &c, &hw);
++        run_t r; memset(&r, 0, sizeof r);
++        run_steps(&m, &f, 0, 20000, &r);
++        CHECK(r.got_temp);
++        CHECK(!r.first_temp.valid && r.first_temp.used == 0 && isnan(r.first_temp.mean_counts));
++        CHECK(r.ph_outs_after_first_temp >= 1);   /* o ciclo não trava */
++        CHECK(!r.power_on_at_temp_event);         /* NTC desenergizado antes do evento sair */
++    }
++
++    /* test_abort_powers_off: para no meio da fase de temperatura */
++    {
++        fake_t f; fake_reset(&f, 0);
++        aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of(&f);
++        aqn_meas_init(&m, &c, &hw);
++        run_t r; memset(&r, 0, sizeof r);
++        uint32_t t = 0;
++        while (!f.power && t < 5000) { run_steps(&m, &f, t, 1, &r); t++; }
++        CHECK(f.power == true);
++        aqn_meas_abort(&m);
++        CHECK(f.power == false);
++        /* depois do abort o ciclo recomeça e o pH volta a ser lido com o NTC desligado */
++        f.ph_reads_power_on = 0;
++        const int ph_before = r.ph_outs;
++        run_steps(&m, &f, t, 3000, &r);
++        CHECK(r.ph_outs > ph_before && f.ph_reads_power_on == 0);
++    }
++
++    /* test_millis_wrap: o contador de ms dá a volta em cada fase do ciclo. A volta
++     * acontece `wrap_in` ms depois do início: durante o assentamento do pH (100),
++     * a amostragem do pH (250), o assentamento da temperatura (400), a amostragem
++     * da temperatura (500) e a espera (800). */
++    {
++        const uint32_t wrap_in[] = {100, 250, 400, 500, 800};
++        for (unsigned k = 0; k < sizeof wrap_in / sizeof wrap_in[0]; k++) {
++            const uint32_t t0 = 0u - wrap_in[k];   /* volta a zero em wrap_in[k] ms */
++            fake_t f; fake_reset(&f, t0);
++            aqn_meas_t m; aqn_meas_cfg_t c = test_cfg(); aqn_meas_hw_t hw = hw_of(&f);
++            aqn_meas_init(&m, &c, &hw);
++            run_t r; memset(&r, 0, sizeof r);
++            run_steps(&m, &f, t0, 5000, &r);
++            CHECK(r.ph_outs >= 3 && r.temp_outs >= 3);
++            CHECK(f.min_ph_elapsed >= 200 && f.min_ph_elapsed < 100000);
++            CHECK(f.min_temp_elapsed >= 100 && f.min_temp_elapsed < 100000);
++            CHECK(f.min_ph_gap >= 5 && f.min_temp_gap >= 5);   /* intervalo entre amostras */
++            CHECK(r.have_gap && r.min_ph_out_gap >= 1000);     /* e a pausa entre ciclos */
++            CHECK(f.ph_reads_power_on == 0 && f.temp_reads_power_off == 0);
++        }
++    }
++
++    return g_fail != 0;
++}
+diff --git a/firmware/tests/host/test_ntc.c b/firmware/tests/host/test_ntc.c
+new file mode 100644
+index 0000000..fea0328
+--- /dev/null
++++ b/firmware/tests/host/test_ntc.c
+@@ -0,0 +1,40 @@
++#include "aqn_ntc.h"
++#include "check.h"
++
++int main(void) {
++    aqn_ntc_cal_t c = aqn_ntc_cal_default();
++    CHECK_NEAR(c.series_ohm, 12520.0f, 0.1f);
++    CHECK_NEAR(c.beta, 3950.0f, 0.1f);
++    CHECK_NEAR(c.r0_ohm, 10000.0f, 0.1f);
++    CHECK_NEAR(c.t0_c, 25.0f, 0.01f);
++    CHECK_NEAR(c.gain, 1.0f, 1e-6f);
++    CHECK_NEAR(c.offset_c, 0.0f, 1e-6f);
++
++    /* NTC = 10 kΩ => 25 °C; contagem = 4095 * 10000 / (10000 + 12520) = 1818,4 */
++    CHECK_NEAR(aqn_ntc_raw_to_celsius(1818.4f, &c), 25.0f, 0.05f);
++
++    /* mais quente => contagem menor (NTC no lado do GND) */
++    CHECK_NEAR(aqn_ntc_raw_to_celsius(1500.0f, &c), 32.46f, 0.15f);
++    CHECK(aqn_ntc_raw_to_celsius(1500.0f, &c) > aqn_ntc_raw_to_celsius(1818.4f, &c));
++
++    CHECK(isnan(aqn_ntc_raw_to_celsius(0.0f, &c)));    /* em curto ao GND */
++    CHECK(isnan(aqn_ntc_raw_to_celsius(4095.0f, &c))); /* aberto */
++    CHECK(isnan(aqn_ntc_raw_to_celsius(-1.0f, &c)));
++
++    c.offset_c = 0.3f;
++    CHECK_NEAR(aqn_ntc_raw_to_celsius(1818.4f, &c), 25.3f, 0.05f);
++    c.offset_c = 0.0f;
++    c.gain = 1.01f;
++    CHECK_NEAR(aqn_ntc_raw_to_celsius(1818.4f, &c), 25.25f, 0.05f);
++
++    /* ajuste: medido = 1,01 * ref + 0,2 */
++    float ref[3] = {15, 25, 35}, meas[3] = {15.35f, 25.45f, 35.55f}, g, o;
++    CHECK(aqn_ntc_fit_linear(meas, ref, 3, &g, &o) == 0);
++    CHECK_NEAR(g, 0.990099f, 1e-4f);
++    CHECK_NEAR(o, -0.198020f, 1e-4f);
++    CHECK(aqn_ntc_fit_linear(meas, ref, 1, &g, &o) == -1);
++    float same[3] = {20, 20, 20};
++    CHECK(aqn_ntc_fit_linear(same, ref, 3, &g, &o) == -1);
++
++    return g_fail != 0;
++}
+diff --git a/firmware/tests/host/test_ph.c b/firmware/tests/host/test_ph.c
+new file mode 100644
+index 0000000..78bb464
+--- /dev/null
++++ b/firmware/tests/host/test_ph.c
+@@ -0,0 +1,36 @@
++#include "aqn_ph.h"
++#include "check.h"
++
++/* Os volts abaixo são fixtures da conta, não medidas do PH4502C: os nominais
++ * reais saem da bancada (Task 11). */
++int main(void) {
++    aqn_ph_point_t p2[2] = {{7.0f, 2.500f}, {4.0f, 3.040f}};
++    aqn_ph_cal_t c;
++    CHECK(aqn_ph_cal_fit(p2, 2, 25.0f, &c) == 0);
++    CHECK_NEAR(c.v7, 2.500f, 1e-4f);
++    CHECK_NEAR(c.slope_v_ph, -0.180f, 1e-4f);
++    CHECK_NEAR(aqn_ph_from_volts(2.8f, 25.0f, &c), 5.3333f, 0.002f);
++    CHECK_NEAR(aqn_ph_from_volts(2.8f, 35.0f, &c), 5.3875f, 0.003f); /* inclinação * 308,15/298,15 */
++    CHECK_NEAR(aqn_ph_from_volts(2.5f, 35.0f, &c), 7.0f, 1e-3f);     /* pH 7 não muda com a temperatura */
++    CHECK(isnan(aqn_ph_from_volts(NAN, 25.0f, &c)));
++
++    aqn_ph_point_t p3[3] = {{7, 2.500f}, {4, 3.040f}, {10, 1.960f}}; /* colineares */
++    CHECK(aqn_ph_cal_fit(p3, 3, 25.0f, &c) == 0);
++    CHECK_NEAR(c.slope_v_ph, -0.180f, 1e-4f);
++    CHECK_NEAR(c.v7, 2.500f, 1e-4f);
++
++    CHECK(aqn_ph_cal_fit(p2, 1, 25.0f, &c) == -1);
++    aqn_ph_point_t dup[2] = {{7, 2.5f}, {7, 2.6f}};
++    CHECK(aqn_ph_cal_fit(dup, 2, 25.0f, &c) == -1);
++
++    aqn_ph_cal_t k = {2.500f, -0.180f, 25.0f};
++    CHECK(aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));
++    k.slope_v_ph = -0.166f; CHECK(aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));   /* 92,2 % */
++    k.slope_v_ph = -0.160f; CHECK(!aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));  /* 88,9 % */
++    k.slope_v_ph = -0.183f; CHECK(aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));   /* 101,7 % */
++    k.slope_v_ph = -0.186f; CHECK(!aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));  /* 103,3 % */
++    k.slope_v_ph = -0.180f; k.v7 = 2.54f;
++    CHECK(!aqn_ph_cal_accept(&k, -0.180f, 2.5f, 0.03f));                          /* offset de 40 mV */
++
++    return g_fail != 0;
++}
+diff --git a/firmware/tests/host/test_pid.c b/firmware/tests/host/test_pid.c
+new file mode 100644
+index 0000000..a267f59
+--- /dev/null
++++ b/firmware/tests/host/test_pid.c
+@@ -0,0 +1,39 @@
++#include "aqn_pid.h"
++#include "check.h"
++
++int main(void) {
++    aqn_pid_t p;
++    aqn_pid_init(&p, 0.5f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f);
++    CHECK_NEAR(aqn_pid_step(&p, 25, 25, 0, 0, 10), 0.0f, 1e-6f);   /* erro zero */
++    CHECK_NEAR(aqn_pid_step(&p, 26, 25, 0, 0, 10), 0.5f, 1e-6f);   /* kp * 1 °C */
++    CHECK_NEAR(aqn_pid_step(&p, 35, 25, 0, 0, 10), 1.0f, 1e-6f);   /* satura em duty_max */
++    CHECK_NEAR(aqn_pid_step(&p, 24, 25, 0, 0, 10), 0.0f, 1e-6f);   /* acima do setpoint: nunca negativo */
++
++    aqn_pid_init(&p, 0.5f, 0.0f, 0.0f, 0.7f, 0.0f, 0.0f);          /* limite de potência */
++    CHECK_NEAR(aqn_pid_step(&p, 35, 25, 0, 0, 10), 0.7f, 1e-6f);
++
++    /* anti-windup: 100 passos saturados, depois erro de -2 °C */
++    aqn_pid_init(&p, 0.5f, 0.1f, 0.0f, 1.0f, 0.0f, 0.0f);
++    for (int i = 0; i < 100; i++) aqn_pid_step(&p, 35, 25, 0, 0, 10);
++    CHECK_NEAR(aqn_pid_step(&p, 23, 25, 0, 0, 10), 0.0f, 1e-6f);   /* sem excesso de integral acumulado */
++
++    /* antecipação */
++    aqn_pid_init(&p, 0, 0, 0, 1.0f, 0.05f, 2.0f);
++    CHECK_NEAR(aqn_pid_step(&p, 25, 25, 0.1f, 0, 10), 0.2f, 1e-4f);      /* taxa da referência */
++    CHECK_NEAR(aqn_pid_step(&p, 25, 25, 0.0f, 3.0f, 10), 0.15f, 1e-4f);  /* perda proporcional ao ΔT */
++    CHECK_NEAR(aqn_pid_step(&p, 25, 25, -0.1f, 0, 10), 0.0f, 1e-6f);     /* referência esfriando: não vira negativo */
++
++    /* medição inválida (NaN) nunca vira potência e não contamina o integrador */
++    aqn_pid_init(&p, 0.5f, 0.1f, 0.0f, 1.0f, 0.0f, 0.0f);
++    CHECK_NEAR(aqn_pid_step(&p, 26, NAN, 0, 0, 10), 0.0f, 1e-6f);
++    const float after = aqn_pid_step(&p, 26, 25, 0, 0, 10);
++    CHECK(!isnan(after) && after >= 0.5f && after <= 1.0f);
++
++    /* reset zera o estado */
++    aqn_pid_init(&p, 0.5f, 0.1f, 0.0f, 1.0f, 0.0f, 0.0f);
++    for (int i = 0; i < 5; i++) aqn_pid_step(&p, 26, 25, 0, 0, 10);
++    aqn_pid_reset(&p);
++    CHECK_NEAR(aqn_pid_step(&p, 25.2f, 25, 0, 0, 10), 0.1f + 0.1f * 0.2f * 10.0f, 1e-4f);
++
++    return g_fail != 0;
++}
+diff --git a/firmware/tests/host/test_safety.c b/firmware/tests/host/test_safety.c
+new file mode 100644
+index 0000000..38ac7e9
+--- /dev/null
++++ b/firmware/tests/host/test_safety.c
+@@ -0,0 +1,79 @@
++#include "aqn_safety.h"
++#include "check.h"
++
++int main(void) {
++    aqn_safety_in_t in = { .temp_valid = true, .temp_c = 30.0f, .tmax_c = 35.0f,
++                           .heater_enabled = true, .had_valid_reading = true };
++    aqn_safety_out_t o = aqn_safety_eval(&in);
++    CHECK(o.heater_allowed && o.flags == AQN_FLAG_HEATER_ENABLED);
++
++    in.temp_c = 35.0f;                                   /* igual a Tmax: ainda permitido */
++    CHECK(aqn_safety_eval(&in).heater_allowed);
++    in.temp_c = 35.1f;
++    o = aqn_safety_eval(&in);
++    CHECK(!o.heater_allowed && (o.flags & AQN_FLAG_OVERTEMP));
++
++    in.temp_c = 30.0f;                                   /* ADC aberto ou em curto */
++    in.temp_valid = false;
++    o = aqn_safety_eval(&in);
++    CHECK(!o.heater_allowed && (o.flags & AQN_FLAG_TEMP_SENSOR));
++
++    in.temp_valid = true;
++    in.tmax_c = 60.0f;                                   /* isola a faixa de 0 a 50 °C do Tmax */
++    in.temp_c = 50.0f;  CHECK(aqn_safety_eval(&in).heater_allowed);
++    in.temp_c = 50.1f;
++    o = aqn_safety_eval(&in);
++    CHECK(!o.heater_allowed && (o.flags & AQN_FLAG_TEMP_SENSOR) && !(o.flags & AQN_FLAG_OVERTEMP));
++    in.temp_c = -0.1f;  CHECK(!aqn_safety_eval(&in).heater_allowed);
++    in.temp_c = 0.0f;   CHECK(aqn_safety_eval(&in).heater_allowed);
++    in.temp_c = NAN;
++    o = aqn_safety_eval(&in);
++    CHECK(!o.heater_allowed && (o.flags & AQN_FLAG_TEMP_SENSOR));
++
++    in.temp_c = 30.0f;                                   /* limite inválido nunca libera o aquecedor */
++    in.tmax_c = NAN;
++    CHECK(!aqn_safety_eval(&in).heater_allowed);
++    in.tmax_c = 35.0f;
++
++    in.had_valid_reading = false;                        /* boot seguro: sem a primeira leitura válida */
++    CHECK(!aqn_safety_eval(&in).heater_allowed);
++    in.had_valid_reading = true;
++
++    in.heater_enabled = false;
++    o = aqn_safety_eval(&in);
++    CHECK(!o.heater_allowed && !(o.flags & AQN_FLAG_HEATER_ENABLED));
++
++    /* contingência da referência: limites exatos de 600 s e 21 600 s */
++    CHECK(aqn_ref_state(0) == AQN_REF_NORMAL);
++    CHECK(aqn_ref_state(600) == AQN_REF_NORMAL);
++    CHECK(aqn_ref_state(601) == AQN_REF_HOLD);
++    CHECK(aqn_ref_state(21600) == AQN_REF_HOLD);
++    CHECK(aqn_ref_state(21601) == AQN_REF_SAFE);
++    CHECK(aqn_ref_state(0xFFFFFFFFu) == AQN_REF_SAFE);
++
++    CHECK(aqn_ref_flags(AQN_REF_NORMAL) == 0);
++    CHECK(aqn_ref_flags(AQN_REF_HOLD) == AQN_FLAG_NO_REFERENCE);
++    CHECK(aqn_ref_flags(AQN_REF_SAFE) == (AQN_FLAG_NO_REFERENCE | AQN_FLAG_CONTINGENCY));
++
++    CHECK_NEAR(aqn_setpoint_select(AQN_REF_NORMAL, 28.0f, 27.0f, 20.0f), 28.0f, 1e-6f);
++    CHECK_NEAR(aqn_setpoint_select(AQN_REF_HOLD,   28.0f, 27.0f, 20.0f), 27.0f, 1e-6f);
++    CHECK_NEAR(aqn_setpoint_select(AQN_REF_SAFE,   28.0f, 27.0f, 20.0f), 20.0f, 1e-6f);
++
++    /* validade da leitura: uma medição travada não pode manter o aquecedor ligado
++     * com a última temperatura. Vale por max_age_ms; sem leitura ou mais velha, não. */
++    CHECK(AQN_TEMP_MAX_AGE_MS == 5000u);
++    CHECK(!aqn_temp_is_fresh(false, 0, 100, 5000));                /* nunca houve leitura */
++    CHECK(aqn_temp_is_fresh(true, 1000, 1000, 5000));              /* agora */
++    CHECK(aqn_temp_is_fresh(true, 1000, 6000, 5000));              /* exatamente 5000 ms: ainda vale */
++    CHECK(!aqn_temp_is_fresh(true, 1000, 6001, 5000));             /* 5001 ms: vencida */
++    CHECK(aqn_temp_is_fresh(true, 0xFFFFFF00u, 0x000000FFu, 5000));/* volta do contador: 511 ms */
++    CHECK(!aqn_temp_is_fresh(true, 0xFFFFFF00u, 0x00001800u, 5000));/* depois da volta: 6400 ms */
++    CHECK(!aqn_temp_is_fresh(true, 6000, 1000, 5000));             /* relógio "voltou": vencida */
++
++    /* numeração das flags: a da especificação */
++    CHECK(AQN_FLAG_HEATER_ENABLED == (1u << 1) && AQN_FLAG_TEMP_SENSOR == (1u << 2));
++    CHECK(AQN_FLAG_PH_SENSOR == (1u << 3) && AQN_FLAG_OVERTEMP == (1u << 4));
++    CHECK(AQN_FLAG_NO_REFERENCE == (1u << 6) && AQN_FLAG_CONTINGENCY == (1u << 12));
++
++    return g_fail != 0;
++}
+diff --git a/firmware/tests/host/test_stats.c b/firmware/tests/host/test_stats.c
+new file mode 100644
+index 0000000..465d18b
+--- /dev/null
++++ b/firmware/tests/host/test_stats.c
+@@ -0,0 +1,31 @@
++#include "aqn_stats.h"
++#include "check.h"
++
++int main(void) {
++    float m;
++
++    float a[10] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 100};
++    CHECK(aqn_stats_trimmed_mean(a, 10, &m) == 9);
++    CHECK_NEAR(m, 1.0f, 1e-6f);
++
++    float b[3] = {NAN, 2.0f, 4.0f};
++    CHECK(aqn_stats_trimmed_mean(b, 3, &m) == 2);
++    CHECK_NEAR(m, 3.0f, 1e-6f);
++
++    float c[2] = {NAN, NAN};
++    CHECK(aqn_stats_trimmed_mean(c, 2, &m) == 0);
++    CHECK(isnan(m));
++
++    float d[1] = {5.0f};
++    CHECK(aqn_stats_trimmed_mean(d, 1, &m) == 1);
++    CHECK_NEAR(m, 5.0f, 1e-6f);
++
++    float e[4] = {2, 2, 2, 2};                       /* desvio zero: nada é descartado */
++    CHECK(aqn_stats_trimmed_mean(e, 4, &m) == 4);
++    CHECK_NEAR(m, 2.0f, 1e-6f);
++
++    CHECK(aqn_stats_trimmed_mean(a, 0, &m) == 0);
++    CHECK(isnan(m));
++
++    return g_fail != 0;
++}
+diff --git a/firmware/tests/host/test_window.c b/firmware/tests/host/test_window.c
+new file mode 100644
+index 0000000..6ca8d80
+--- /dev/null
++++ b/firmware/tests/host/test_window.c
+@@ -0,0 +1,69 @@
++#include "aqn_window.h"
++#include "check.h"
++
++#include <stdint.h>
++
++int main(void) {
++    /* duty -> tempo ligado na janela, com tempo mínimo de 1 s */
++    CHECK(aqn_window_on_ms(0.0f, 10000, 1000) == 0);
++    CHECK(aqn_window_on_ms(0.04f, 10000, 1000) == 0);      /* 400 ms < 500 */
++    CHECK(aqn_window_on_ms(0.06f, 10000, 1000) == 1000);   /* 600 ms sobe para o mínimo */
++    CHECK(aqn_window_on_ms(0.5f, 10000, 1000) == 5000);
++    CHECK(aqn_window_on_ms(0.97f, 10000, 1000) == 9700);
++    CHECK(aqn_window_on_ms(1.0f, 10000, 1000) == 10000);
++    CHECK(aqn_window_on_ms(1.5f, 10000, 1000) == 10000);
++    CHECK(aqn_window_on_ms(-0.2f, 10000, 1000) == 0);
++    CHECK(aqn_window_on_ms(NAN, 10000, 1000) == 0);
++
++    aqn_window_t w;
++    aqn_window_init(&w, 10000);
++    aqn_window_set_on(&w, 3000);
++    CHECK(aqn_window_level(&w, 0, true));
++    CHECK(aqn_window_level(&w, 2999, true));
++    CHECK(!aqn_window_level(&w, 3000, true));
++    CHECK(!aqn_window_level(&w, 9999, true));
++    aqn_window_set_on(&w, 5000);                           /* só vale na próxima janela */
++    CHECK(aqn_window_level(&w, 10000, true));
++    CHECK(aqn_window_level(&w, 14999, true));
++    CHECK(!aqn_window_level(&w, 15000, true));
++    CHECK(!aqn_window_level(&w, 10500, false));            /* não permitido: desliga na hora */
++
++    aqn_window_init(&w, 10000);
++    aqn_window_set_on(&w, 3000);
++    CHECK(aqn_window_level(&w, 0, true));
++    aqn_window_set_on(&w, 8000);                           /* mudança no meio da janela */
++    CHECK(!aqn_window_level(&w, 3000, true));              /* a janela atual continua com 3000 ms */
++
++    /* volta do contador de ms */
++    aqn_window_init(&w, 10000);
++    aqn_window_set_on(&w, 3000);
++    const uint32_t t0 = 0xFFFFF000u;
++    CHECK(aqn_window_level(&w, t0, true));
++    CHECK(aqn_window_level(&w, t0 + 2999u, true));         /* cruza o zero do contador */
++    CHECK(!aqn_window_level(&w, t0 + 3000u, true));
++
++    /* a volta do contador cai DENTRO da fase ligada (1000 ms depois do início) e
++     * a janela seguinte começa depois da volta */
++    aqn_window_init(&w, 10000);
++    aqn_window_set_on(&w, 3000);
++    const uint32_t t1 = 0u - 1000u;
++    CHECK(aqn_window_level(&w, t1, true));
++    aqn_window_set_on(&w, 8000);                           /* mudança no meio da janela, antes da volta */
++    CHECK(aqn_window_level(&w, t1 + 999u, true));          /* último ms antes do zero */
++    CHECK(aqn_window_level(&w, t1 + 1000u, true));         /* exatamente no zero */
++    CHECK(aqn_window_level(&w, t1 + 2999u, true));
++    CHECK(!aqn_window_level(&w, t1 + 3000u, true));
++    CHECK(!aqn_window_level(&w, t1 + 9999u, true));
++    aqn_window_set_on(&w, 5000);
++    CHECK(aqn_window_level(&w, t1 + 10000u, true));        /* nova janela, já depois da volta */
++    CHECK(aqn_window_level(&w, t1 + 14999u, true));
++    CHECK(!aqn_window_level(&w, t1 + 15000u, true));
++
++    /* janela de tamanho zero (configuração errada): nunca liga e nunca divide por zero */
++    aqn_window_init(&w, 0);
++    aqn_window_set_on(&w, 3000);
++    CHECK(!aqn_window_level(&w, 5, true));
++    CHECK(!aqn_window_level(&w, 7000, true));
++
++    return g_fail != 0;
++}
