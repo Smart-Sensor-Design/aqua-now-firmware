@@ -1,5 +1,16 @@
 menu "AquaNow estação"
 
+    config AQN_AQUECEDOR_SEMPRE_LIGADO
+        bool "Aquecedor sempre ligado (só monitora a temperatura)"
+        default y
+        help
+            GPIO7 fica em nível alto o tempo todo, desde o primeiro passo da tarefa de
+            controle. Não há PID, janela de 10 s nem corte por Tmax, leitura inválida ou
+            leitura vencida: a temperatura e os flags (sobretemperatura, falha do NTC)
+            continuam sendo medidos e publicados, mas só informam. Quem desliga o
+            aquecedor é um termostato ou disjuntor externo. Desligue esta opção para
+            voltar ao controle por PID com intertravamentos.
+
     config AQN_BENCH_MODE
         bool "Modo de bancada (a configuração vem deste Kconfig, não da NVS)"
         default n

@@ -367,5 +367,29 @@ int main(void) {
         CHECK(!r.ever_on);
     }
 
+    /* modo "sempre ligado": o aquecedor fica alto em todo passo, inclusive sem leitura, com água acima de Tmax e com
+     * NTC inválido; a temperatura e os flags continuam sendo calculados (só monitora) */
+    {
+        const aqn_cfg_t cfg = aqn_cfg_default();           /* padrão seguro: tipo M, desabilitado */
+        aqn_ctrl_t c;
+        aqn_ctrl_init(&c, &cfg);
+        c.always_on = true;
+        aqn_ctrl_out_t o = aqn_ctrl_step(&c, &(aqn_ctrl_in_t){0}, 0);
+        CHECK(o.heater);                                    /* boot, sem leitura: já ligado */
+        CHECK(o.duty == 1.0f);
+        o = aqn_ctrl_step(&c, &(aqn_ctrl_in_t){0}, 1);
+        aqn_ctrl_in_t t = in_temp(36.0);
+        o = aqn_ctrl_step(&c, &t, 100);
+        CHECK(o.heater);                                    /* acima de Tmax (35 °C): continua ligado */
+        CHECK(o.temp_valid && fabsf(o.temp_c - 36.0f) < 0.3f);
+        CHECK((o.flags & AQN_FLAG_OVERTEMP) != 0);          /* ...mas o flag informa */
+        t = in_temp_bad();
+        o = aqn_ctrl_step(&c, &t, 200);
+        CHECK(o.heater);                                    /* NTC inválido: continua ligado */
+        CHECK(!o.temp_valid && (o.flags & AQN_FLAG_TEMP_SENSOR) != 0);
+        o = aqn_ctrl_step(&c, &(aqn_ctrl_in_t){0}, 200000); /* leitura vencida há muito tempo */
+        CHECK(o.heater);
+    }
+
     return g_fail != 0;
 }

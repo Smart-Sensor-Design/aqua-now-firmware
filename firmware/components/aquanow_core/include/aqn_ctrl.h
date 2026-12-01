@@ -65,6 +65,11 @@ typedef struct {
     float duty;
     bool pid_ran;
     uint32_t last_pid_ms;
+    /* Aquecedor SEMPRE ligado (GPIO7 alto em todo passo), a estação só monitora a temperatura:
+     * a temperatura, os flags (OVERTEMP, TEMP_SENSOR) e o pH continuam sendo calculados e
+     * publicados, mas NENHUM intertravamento nem o PID desliga o aquecedor. Desligado por
+     * padrão (aqn_ctrl_init); quem liga é a cola (Kconfig AQN_AQUECEDOR_SEMPRE_LIGADO). */
+    bool always_on;
 } aqn_ctrl_t;
 
 void aqn_ctrl_init(aqn_ctrl_t *c, const aqn_cfg_t *cfg);

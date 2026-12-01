@@ -83,13 +83,14 @@ aqn_ctrl_out_t aqn_ctrl_step(aqn_ctrl_t *c, const aqn_ctrl_in_t *in, uint32_t no
     const aqn_safety_out_t so = aqn_safety_eval(&sin);
 
     aqn_ctrl_out_t out;
-    out.heater = aqn_window_level(&c->win, now_ms, so.heater_allowed);
+    const bool win_level = aqn_window_level(&c->win, now_ms, so.heater_allowed);
+    out.heater = c->always_on ? true : win_level;
     out.temp_c = c->temp_c;
     out.temp_valid = temp_valid;
     out.ph = c->ph;
     out.ph_valid = c->ph_ok;
     out.setpoint_c = c->setpoint_c;
-    out.duty = c->duty;
+    out.duty = c->always_on ? 1.0f : c->duty;
     out.flags = so.flags | ((c->ph_seen && !c->ph_ok) ? AQN_FLAG_PH_SENSOR : 0u);
     out.event = (in->ev.ev != AQN_MEAS_EV_NONE);
     return out;

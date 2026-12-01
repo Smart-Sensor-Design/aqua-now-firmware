@@ -65,6 +65,10 @@ static void control_loop(void *arg)
 
     aqn_ctrl_t ctrl;
     aqn_ctrl_init(&ctrl, &s_cfg);
+#if CONFIG_AQN_AQUECEDOR_SEMPRE_LIGADO
+    ctrl.always_on = true;
+    ESP_LOGW(TAG, "AQUECEDOR SEMPRE LIGADO: GPIO7 alto o tempo todo, sem PID e sem intertravamento. So monitora a temperatura.");
+#endif
 
     /* Se esta tarefa travar (laço, fila, driver), o watchdog de tarefas reinicia a
      * estação e o GPIO7 volta ao estado de reset em vez de ficar congelado no último

@@ -33,6 +33,16 @@ idf.py build
 O log do CMake mostra a versão da imagem (`<semver>+g<sha7>[.dirty]`, a partir de
 `station/version.txt`).
 
+## Aquecedor sempre ligado (padrão atual)
+
+A opção `AQN_AQUECEDOR_SEMPRE_LIGADO` (Kconfig, padrão **ligada**) mantém o GPIO7 em nível alto
+o tempo todo: sem PID, sem janela de 10 s e **sem corte** por Tmax, leitura inválida ou leitura
+vencida. A estação só monitora: temperatura, pH e flags (sobretemperatura, falha do NTC)
+seguem calculados e publicados. O desligamento fica por conta de um termostato ou disjuntor
+externo. Para voltar ao controle por PID com intertravamentos, desligue a opção
+(`idf.py menuconfig`, menu "AquaNow estação"). O núcleo testado no PC tem o mesmo modo
+(`aqn_ctrl_t.always_on`).
+
 ## Compilar para a bancada
 
 O modo de bancada põe a estação em tipo C, modo setpoint fixo e aquecedor habilitado,
